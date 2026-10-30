@@ -34,7 +34,7 @@ Open vervolgens [http://localhost:8501](http://localhost:8501) in je browser.
 
 ## 📊 Inhoud Synthetische Data
 
-De meegeleverde CSV-set bevat 300 synthetische deelnemers. De dataset bevat:
+De meegeleverde CSV-set bevat 1.000 synthetische deelnemers. De dataset bevat:
 - **Demografie**: Leeftijd, geslacht, geanonimiseerde postcodes in Nederland met GPS-coördinaten.
 - **Gezondheids- & Risicoscores**: BMI, Framingham hartrisico, DASS-stress/angst/depressie, leefstijlscores, slaapkwaliteit (PSQI).
 - **Werkplek & ASR Indicatoren**: Werkvermogen Index (WAI), burn-out risico, vitaliteit, werktevredenheid, werkdruk, uitputting.
@@ -54,7 +54,7 @@ beschikbaar voor admins.
 Geslacht, opdrachtgever en periode zijn globale filters. Leeftijd, afdeling en functie zijn
 beschikbaar onder Extra filters. De sidebar toont het aantal gefilterde deelnemers; bij kleine
 selecties kunnen statistische uitkomsten minder betrouwbaar zijn.
-De demo bevat 300 synthetische deelnemers; grafieken en modelmetrics zijn daarom bedoeld om
+De demo bevat 1.000 synthetische deelnemers; grafieken en modelmetrics zijn daarom bedoeld om
 functionaliteit te demonstreren en zijn niet één-op-één vergelijkbaar met productie-uitkomsten.
 
 De BMI-categorieën gebruiken vijf banden: ernstig ondergewicht, ondergewicht, normaal gewicht,
@@ -67,7 +67,8 @@ python kaarten.py
 
 De sidebar-knop **Herlaad synthetische demo-data** leegt de Streamlit-cache en leest de huidige
 synthetische gegevens opnieuw. Nieuwe synthetische gegevens genereer je met
-`python3 generate_synthetic_data.py` en exporteer je daarna met `python3 export_synthetic_csv.py`.
+`python3 generate_synthetic_data.py --num-users 1000` en exporteer je daarna met
+`python3 export_synthetic_csv.py`. Genereren vervangt de bestaande synthetische dataset.
 
 ## Machine-learningmodellen
 

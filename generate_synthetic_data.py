@@ -3,6 +3,7 @@ Synthetische Data Generator voor Smart Health Dashboard.
 Genereert geanonimiseerde, realistische testdata in SQLite database `synthetic_health.db`.
 """
 
+import argparse
 import os
 import random
 import sqlite3
@@ -145,13 +146,15 @@ def generate_all(num_users: int = DEFAULT_NUM_USERS, seed: int = DEFAULT_SEED):
     seed:
         Fixed random seed for deterministic synthetic output.
     """
+    num_users = int(num_users)
+    if num_users < 1:
+        raise ValueError("num_users moet minimaal 1 zijn.")
+
     print(f"🔄 Genereer synthetische gezondheids- en werkplekdata voor {num_users} deelnemers...")
     np.random.seed(seed)
     random.seed(seed)
 
     conn = sqlite3.connect(DB_PATH)
-    
-    num_users = int(num_users)
     
     # 1. STORES
     df_stores = pd.DataFrame([
@@ -703,4 +706,12 @@ def generate_all(num_users: int = DEFAULT_NUM_USERS, seed: int = DEFAULT_SEED):
 
 
 if __name__ == "__main__":
-    generate_all()
+    parser = argparse.ArgumentParser(description="Genereer synthetische dashboarddata.")
+    parser.add_argument(
+        "--num-users",
+        type=int,
+        default=DEFAULT_NUM_USERS,
+        help=f"Aantal synthetische deelnemers (standaard: {DEFAULT_NUM_USERS}).",
+    )
+    args = parser.parse_args()
+    generate_all(num_users=args.num_users)

@@ -3549,7 +3549,7 @@ elif pagina == "🔎 Snelle statistieken":
 elif pagina == "🤖 ML Model":
     st.title(tr("Machine Learning Modellen", lang))
     st.caption(
-        t("Twee voorspellingsmodellen voor leefstijlscore en cardiovasculair risico.")
+        t("Experimentele analyses en voorspellingen. Modeluitkomsten zijn geen diagnose of individueel zorgadvies.")
     )
 
     if not ML_AVAILABLE:
@@ -4434,27 +4434,6 @@ elif pagina == "🧪 Test":
                             "- " + t("Benchmark = gewogen gemiddelde over alle opdrachtgevers in deze selectie.") + "\n"
                             "- " + t("Een hoger aandeel betekent dat meer deelnemers de activiteit minimaal één keer hebben gedaan.")
                         )
-
-                    with st.expander(t("Datakwaliteit en koppelingen"), expanded=False):
-                        kwaliteit = koppeling.copy()
-                        if not kwaliteit.empty:
-                            kwaliteit['Status'] = kwaliteit.apply(
-                                lambda r: (
-                                    'Volledig' if r.get('Beschikbaar', 0) == r.get('Koppelbaar', 0) and r.get('Beschikbaar', 0) > 0
-                                    else 'Gedeeltelijk' if r.get('Koppelbaar', 0) > 0
-                                    else 'Niet beschikbaar'
-                                ),
-                                axis=1,
-                            )
-                            st.dataframe(
-                                translate_dataframe(kwaliteit, lang),
-                                width="stretch",
-                                hide_index=True,
-                            )
-                            st.caption(t(
-                                "Gedeeltelijk betekent dat de bron wel bestaat, maar niet alle gebruikers betrouwbaar "
-                                "aan een deelnemer kunnen worden gekoppeld."
-                            ))
 
                     engagement_detail_tab_labels = [
                         t("Ranking & benchmark"), t("Uitsplitsing"), t("Trend"),
