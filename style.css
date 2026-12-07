@@ -1,0 +1,677 @@
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 400;
+    font-display: swap;
+    src: url("https://fonts.gstatic.com/s/inter/v20/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuLyfMZg.ttf") format("truetype");
+}
+
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 500;
+    font-display: swap;
+    src: url("https://fonts.gstatic.com/s/inter/v20/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuI6fMZg.ttf") format("truetype");
+}
+
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 600;
+    font-display: swap;
+    src: url("https://fonts.gstatic.com/s/inter/v20/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuGKYMZg.ttf") format("truetype");
+}
+
+@font-face {
+    font-family: "Inter";
+    font-style: normal;
+    font-weight: 700;
+    font-display: swap;
+    src: url("https://fonts.gstatic.com/s/inter/v20/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuFuYMZg.ttf") format("truetype");
+}
+
+:root {
+    --dashboard-font-family: "Inter", "Segoe UI", "Helvetica Neue", -apple-system, BlinkMacSystemFont, sans-serif;
+    --dashboard-heading-font-family: "Inter", "Segoe UI", "Helvetica Neue", -apple-system, BlinkMacSystemFont, sans-serif;
+    --dashboard-font-size: 15px;
+    --dashboard-h1-size: 2rem;
+    --dashboard-heading-size: 1.15rem;
+    --dashboard-chart-font-size: 13px;
+    --dashboard-chart-title-size: 17px;
+    --dashboard-card-label-size: 13px;
+    --dashboard-card-value-size: 32px;
+    --dashboard-card-trend-size: 14px;
+
+    --dashboard-primary: #17324d;
+    --dashboard-background: #f7f6f2;
+    --dashboard-surface: #ffffff;
+    --dashboard-chart-surface: #f7f6f2;
+    --dashboard-text: #1f2937;
+    --dashboard-muted: #64748b;
+    --dashboard-border: #d4d9df;
+    --dashboard-border-soft: #e5e8ec;
+    --dashboard-shadow: 0 1px 4px rgba(16, 24, 40, 0.05);
+    --dashboard-shadow-hover: 0 2px 8px rgba(16, 24, 40, 0.08);
+    --dashboard-radius: 10px;
+    --dashboard-radius-large: 12px;
+    --dashboard-element-gap: 0.55rem;
+    --dashboard-navy-soft: #edf1f8;
+    --dashboard-orange-soft: #fff0e8;
+
+    --dashboard-chart-1: #fd5000;
+    --dashboard-chart-2: #5c95ff;
+    --dashboard-chart-3: #00154d;
+    --dashboard-chart-4: #2563eb;
+    --dashboard-chart-5: #94a3b8;
+    --dashboard-chart-6: #10b981;
+    --dashboard-chart-7: #ef4444;
+    --dashboard-chart-8: #f59e0b;
+    --dashboard-chart-9: #e86fa8;
+    --dashboard-chart-10: #14b8a6;
+    --dashboard-chart-11: #f97316;
+    --dashboard-chart-12: #9ca3af;
+
+    --dashboard-legacy-e87722: var(--dashboard-chart-1);
+    --dashboard-legacy-e67e22: var(--dashboard-chart-1);
+    --dashboard-legacy-1f6fbf: var(--dashboard-chart-2);
+    --dashboard-legacy-1b3a6b: var(--dashboard-chart-2);
+    --dashboard-legacy-1f77b4: var(--dashboard-chart-2);
+    --dashboard-legacy-3498db: var(--dashboard-chart-3);
+    --dashboard-legacy-4a90d9: var(--dashboard-chart-3);
+    --dashboard-legacy-5dade2: var(--dashboard-chart-4);
+    --dashboard-legacy-5ba4cf: var(--dashboard-chart-4);
+    --dashboard-legacy-85c1e9: var(--dashboard-chart-5);
+    --dashboard-legacy-a8d4e6: var(--dashboard-chart-5);
+    --dashboard-legacy-2ecc71: var(--dashboard-chart-6);
+    --dashboard-legacy-27ae60: var(--dashboard-chart-6);
+    --dashboard-legacy-1a8a4a: var(--dashboard-chart-6);
+    --dashboard-legacy-2e7d32: var(--dashboard-chart-6);
+    --dashboard-legacy-e74c3c: var(--dashboard-chart-7);
+    --dashboard-legacy-c0392b: var(--dashboard-chart-7);
+    --dashboard-legacy-f7dc6f: var(--dashboard-chart-8);
+    --dashboard-legacy-f4d03f: var(--dashboard-chart-8);
+    --dashboard-legacy-f1c40f: var(--dashboard-chart-8);
+    --dashboard-legacy-d4a017: var(--dashboard-chart-8);
+    --dashboard-legacy-f0d060: var(--dashboard-chart-8);
+    --dashboard-legacy-e86fa8: var(--dashboard-chart-9);
+    --dashboard-legacy-16a085: var(--dashboard-chart-10);
+    --dashboard-legacy-f4a548: var(--dashboard-chart-11);
+    --dashboard-legacy-95a5a6: var(--dashboard-chart-12);
+    --dashboard-legacy-7f8c8d: var(--dashboard-chart-12);
+    --dashboard-legacy-a0aebb: var(--dashboard-chart-12);
+    --dashboard-legacy-6b7b8c: var(--dashboard-muted);
+    --dashboard-legacy-cccccc: var(--dashboard-border);
+    --dashboard-legacy-eeeeee: var(--dashboard-border);
+    --dashboard-legacy-e8ecf0: var(--dashboard-border);
+    --dashboard-legacy-f8f9fa: var(--dashboard-background);
+    --dashboard-legacy-2c3e50: var(--dashboard-text);
+    --dashboard-legacy-666666: var(--dashboard-muted);
+    --dashboard-legacy-999999: var(--dashboard-muted);
+    --dashboard-legacy-0066cc: var(--dashboard-primary);
+}
+
+html,
+body,
+.stApp,
+[data-testid="stAppViewContainer"],
+[data-testid="stSidebar"] {
+    font-family: var(--dashboard-font-family) !important;
+    font-size: var(--dashboard-font-size);
+    color: var(--dashboard-text);
+}
+
+.stApp :not([class*="material"]):not([data-testid="stIconMaterial"]) {
+    font-family: var(--dashboard-font-family) !important;
+}
+
+.stApp {
+    background-color: var(--dashboard-background);
+}
+
+[data-testid="stHeader"] {
+    background-color: var(--dashboard-background);
+    border-bottom: 1px solid var(--dashboard-border-soft);
+    box-shadow: none;
+}
+
+section[data-testid="stSidebar"] {
+    background-color: var(--dashboard-surface);
+    border-right: 1px solid var(--dashboard-border);
+    box-shadow: none;
+    overflow-x: hidden;
+    padding: 1.25rem 1.25rem;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+    font-family: var(--dashboard-heading-font-family) !important;
+    color: var(--dashboard-text);
+}
+
+h1 {
+    font-size: var(--dashboard-h1-size);
+    margin-top: 0.15rem;
+    margin-bottom: 1.25rem;
+    position: relative;
+    max-width: 900px;
+    letter-spacing: -0.02em;
+    font-weight: 600;
+}
+
+h2,
+h3,
+h4,
+h5,
+h6 {
+    font-size: var(--dashboard-heading-size);
+}
+
+[data-testid="stWidgetLabel"],
+[data-testid="stMarkdownContainer"] {
+    color: var(--dashboard-text);
+}
+
+[data-testid="stMetric"] {
+    background-color: var(--dashboard-surface);
+}
+
+[data-testid="stMetricLabel"],
+[data-testid="stMetricValue"] {
+    font-family: var(--dashboard-font-family) !important;
+}
+
+input,
+textarea,
+[data-baseweb="select"] > div,
+[data-baseweb="input"] > div {
+    background-color: var(--dashboard-surface);
+    color: var(--dashboard-text);
+    font-family: var(--dashboard-font-family) !important;
+}
+
+div.stButton > button {
+    border-color: var(--dashboard-primary);
+    color: var(--dashboard-primary);
+    border-radius: 0.5rem;
+    font-family: var(--dashboard-font-family) !important;
+    min-height: 42px;
+    border-width: 1.5px;
+    background: var(--dashboard-surface);
+    box-shadow: 0 2px 8px rgba(0, 21, 77, 0.04);
+    font-weight: 600;
+    transition: all 150ms ease;
+}
+
+[data-testid="stTabs"] button,
+[data-testid="stDataFrame"],
+[data-testid="stTable"] {
+    font-family: var(--dashboard-font-family) !important;
+}
+
+a {
+    color: var(--dashboard-primary);
+    text-decoration-thickness: 1.5px;
+    text-underline-offset: 3px;
+}
+
+code,
+pre {
+    font-family: var(--dashboard-font-family) !important;
+}
+
+[data-testid="stPlotlyChart"] .js-plotly-plot {
+    font-family: var(--dashboard-font-family) !important;
+}
+
+/* Page and navigation */
+[data-testid="stAppViewContainer"] {
+    background: var(--dashboard-background);
+}
+
+[data-testid="stAppViewContainer"] > .main,
+[data-testid="stMain"] {
+    background: transparent;
+}
+
+[data-testid="stMainBlockContainer"] {
+    max-width: 1800px;
+    padding-top: 2.25rem;
+    padding-bottom: 3.5rem;
+    margin: 0 auto;
+}
+
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] {
+    color: var(--dashboard-text);
+}
+
+section[data-testid="stSidebar"] hr {
+    border-color: var(--dashboard-border-soft);
+}
+
+/* Typography */
+h2,
+h3 {
+    letter-spacing: -0.015em;
+    font-weight: 600;
+}
+
+[data-testid="stCaptionContainer"] {
+    color: var(--dashboard-muted) !important;
+    line-height: 1.55;
+}
+
+/* Cards and metrics */
+[data-testid="stMetric"] {
+    min-height: 112px;
+    border: 1px solid var(--dashboard-border-soft);
+    border-radius: var(--dashboard-radius);
+    padding: 1.1rem 1.25rem;
+    box-shadow: none;
+    position: relative;
+    overflow: hidden;
+}
+
+[data-testid="stMetricLabel"] {
+    color: var(--dashboard-muted) !important;
+    font-size: var(--dashboard-card-label-size);
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+[data-testid="stMetricValue"] {
+    color: var(--dashboard-primary) !important;
+    font-size: var(--dashboard-card-value-size);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+}
+
+[data-testid="stMetricDelta"] {
+    font-size: var(--dashboard-card-trend-size);
+}
+
+/* Containers and panels */
+[data-testid="stVerticalBlockBorderWrapper"] {
+    border: 1px solid var(--dashboard-border-soft);
+    border-radius: var(--dashboard-radius);
+    background: var(--dashboard-surface);
+    box-shadow: none;
+}
+
+[data-testid="stExpander"] {
+    overflow: hidden;
+    border: 1px solid var(--dashboard-border-soft) !important;
+    border-radius: var(--dashboard-radius-large) !important;
+    background: var(--dashboard-surface);
+    box-shadow: none;
+    font-family: var(--dashboard-font-family) !important;
+}
+
+/* Inputs and controls */
+input,
+textarea,
+[data-baseweb="select"] > div,
+[data-baseweb="input"] > div {
+    border: 1px solid var(--dashboard-border) !important;
+    border-radius: 0.65rem !important;
+    transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+input:focus,
+textarea:focus,
+[data-baseweb="select"] > div:focus-within,
+[data-baseweb="input"] > div:focus-within {
+    border-color: var(--dashboard-chart-2) !important;
+    box-shadow: 0 0 0 3px rgba(92, 149, 255, 0.14) !important;
+}
+
+input:hover,
+textarea:hover,
+[data-baseweb="select"] > div:hover,
+[data-baseweb="input"] > div:hover {
+    border-color: var(--dashboard-chart-2) !important;
+}
+
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[role="combobox"]:focus-visible,
+[role="slider"]:focus-visible {
+    outline: 2px solid var(--dashboard-chart-2);
+    outline-offset: 2px;
+}
+
+div.stButton > button:hover,
+div.stButton > button:focus {
+    background: rgba(92, 149, 255, 0.08);
+    box-shadow: var(--dashboard-shadow-hover);
+}
+
+div.stButton > button[kind="primary"] {
+    border-color: var(--dashboard-primary);
+    background: var(--dashboard-primary);
+    color: #ffffff;
+}
+
+div.stButton > button[kind="primary"]:hover,
+div.stButton > button[kind="primary"]:focus {
+    border-color: #00103a;
+    background: #00103a;
+    color: #ffffff;
+}
+
+/* Tabs */
+[data-testid="stTabs"] {
+    border-bottom: 1px solid var(--dashboard-border-soft);
+}
+
+[data-testid="stTabs"] button {
+    padding: 0.75rem 1rem;
+    color: var(--dashboard-muted);
+    font-weight: 600;
+    position: relative;
+    border: 0;
+    background: transparent;
+}
+
+[data-testid="stTabs"] button[aria-selected="true"] {
+    color: var(--dashboard-primary);
+    border-bottom-color: var(--dashboard-chart-1);
+}
+
+[data-testid="stTabs"] button:not([aria-selected="true"]):hover,
+[data-testid="stExpander"] summary:hover {
+    background: var(--dashboard-navy-soft);
+    color: var(--dashboard-primary);
+}
+
+/* Tables and charts */
+[data-testid="stDataFrame"],
+[data-testid="stTable"] {
+    overflow: hidden;
+    border: 1px solid var(--dashboard-border-soft) !important;
+    border-radius: var(--dashboard-radius-large);
+    background: var(--dashboard-surface);
+    box-shadow: none;
+}
+
+[data-testid="stPlotlyChart"] {
+    overflow: hidden;
+    border: 1px solid var(--dashboard-border-soft);
+    box-shadow: var(--dashboard-shadow);
+    padding: 0.65rem;
+}
+
+/* Status and alerts */
+[data-testid="stAlert"] {
+    border-radius: var(--dashboard-radius);
+    border: 1px solid var(--dashboard-border-soft);
+    box-shadow: 0 4px 14px rgba(0, 21, 77, 0.04);
+}
+
+/* Refined layout and detail polish */
+::selection {
+    background: rgba(92, 149, 255, 0.24);
+    color: var(--dashboard-primary);
+}
+
+* {
+    scrollbar-color: #b8c2d1 transparent;
+    scrollbar-width: thin;
+}
+
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: #b8c2d1;
+    background-clip: padding-box;
+}
+
+[data-testid="stMainBlockContainer"] [data-testid="stElementContainer"] {
+    margin-bottom: var(--dashboard-element-gap);
+}
+
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] {
+    gap: var(--dashboard-element-gap);
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"] {
+    position: relative;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-color: transparent transparent;
+}
+
+section[data-testid="stSidebar"]::-webkit-scrollbar:horizontal,
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar:horizontal {
+    display: none;
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"]::-webkit-scrollbar-thumb {
+    background: transparent;
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"]:hover,
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"]:focus-within {
+    scrollbar-color: #b8c2d1 transparent;
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"]:hover::-webkit-scrollbar-thumb,
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"]:focus-within::-webkit-scrollbar-thumb {
+    background: #b8c2d1;
+}
+
+section[data-testid="stSidebar"] .st-key-global_filters_intro_help,
+section[data-testid="stSidebar"] .st-key-global_filter_count_help,
+section[data-testid="stSidebar"] .st-key-global_period_filter_help,
+section[data-testid="stSidebar"] .st-key-global_search_help,
+section[data-testid="stSidebar"] .st-key-global_navigation_help {
+    position: static;
+    visibility: visible;
+    opacity: 1;
+    margin: 0.25rem 0 0.5rem;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--dashboard-border-soft);
+    border-radius: 0.6rem;
+    background: var(--dashboard-surface);
+    box-shadow: var(--dashboard-shadow);
+}
+
+section[data-testid="stSidebar"] .st-key-global_filters_intro_help,
+section[data-testid="stSidebar"] .st-key-global_search_help,
+section[data-testid="stSidebar"] .st-key-global_navigation_help {
+    background: var(--dashboard-navy-soft);
+    border-color: rgba(92, 149, 255, 0.28);
+}
+
+section[data-testid="stSidebar"] .st-key-global_navigation_group {
+    position: relative;
+}
+
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h1,
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h2,
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h3 {
+    letter-spacing: -0.02em;
+}
+
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] h1 {
+    font-size: 1.45rem;
+    margin-bottom: 0.75rem;
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarNav"] {
+    margin: 0.5rem 0 1rem;
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a {
+    min-height: 44px;
+    margin: 0.12rem 0;
+    border-radius: 10px;
+    padding: 0.65rem 0.75rem;
+    color: var(--dashboard-muted);
+    font-weight: 600;
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a:hover {
+    background: var(--dashboard-navy-soft);
+    color: var(--dashboard-primary);
+}
+
+section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a[aria-current="page"] {
+    background: var(--dashboard-primary);
+    color: #ffffff;
+    box-shadow: 0 6px 16px rgba(0, 21, 77, 0.16);
+}
+
+[data-testid="stVerticalBlockBorderWrapper"] {
+    padding: 1rem;
+}
+
+[data-testid="stExpander"] summary {
+    min-height: 52px;
+    color: var(--dashboard-primary);
+    font-weight: 600;
+}
+
+[data-testid="stTabs"] {
+    margin-bottom: 0.65rem;
+}
+
+[data-testid="stTabs"] button[aria-selected="true"]::after {
+    content: "";
+    position: absolute;
+    left: 1rem;
+    right: 1rem;
+    bottom: -1px;
+    height: 3px;
+    border-radius: 999px 999px 0 0;
+    background: var(--dashboard-chart-1);
+}
+
+[data-testid="stPlotlyChart"],
+[data-testid="stVegaLiteChart"],
+[data-testid="stArrowVegaLiteChart"],
+[data-testid="stPyplotChart"],
+[data-testid="stGraphVizChart"],
+[data-testid="stDeckGlJsonChart"] {
+    border-radius: var(--dashboard-radius-large);
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    background: var(--dashboard-chart-surface);
+}
+
+[data-testid="stPlotlyChart"] .js-plotly-plot,
+[data-testid="stPlotlyChart"] .plot-container,
+[data-testid="stPlotlyChart"] .svg-container,
+[data-testid="stVegaLiteChart"] canvas,
+[data-testid="stArrowVegaLiteChart"] canvas,
+[data-testid="stVegaLiteChart"] svg,
+[data-testid="stArrowVegaLiteChart"] svg {
+    background-color: var(--dashboard-chart-surface) !important;
+}
+
+[data-testid="stPlotlyChart"] .main-svg .bg {
+    fill: var(--dashboard-chart-surface) !important;
+}
+
+[data-testid="stSlider"] [data-baseweb="slider"] > div > div {
+    background: var(--dashboard-navy-soft);
+}
+
+[data-testid="stSlider"] [data-baseweb="slider"] [role="slider"] {
+    background: var(--dashboard-primary);
+    border: 3px solid #ffffff;
+    box-shadow: 0 2px 8px rgba(0, 21, 77, 0.22);
+}
+
+[data-testid="stCheckbox"] input,
+[data-testid="stRadio"] input {
+    accent-color: var(--dashboard-chart-2);
+}
+
+[data-testid="stNotification"][data-testid*="success"],
+[data-testid="stSuccess"] {
+    border-left: 4px solid #10b981;
+}
+
+[data-testid="stError"] {
+    border-left: 4px solid #ef4444;
+}
+
+[data-testid="stWarning"] {
+    border-left: 4px solid #f59e0b;
+}
+
+[data-testid="stInfo"] {
+    border-left: 4px solid var(--dashboard-chart-2);
+}
+
+@media (max-width: 768px) {
+    [data-testid="stMainBlockContainer"] {
+        padding-top: 1.25rem;
+        padding-bottom: 2rem;
+    }
+
+    [data-testid="stMetric"] {
+        min-height: 104px;
+    }
+
+    [data-testid="stMainBlockContainer"] [data-testid="stColumn"] {
+        width: 100%;
+    }
+
+    h1 {
+        font-size: 1.75rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+    }
+}
+
+@media (min-width: 1600px) {
+    h1 {
+        font-size: 2.25rem;
+    }
+
+    h2,
+    h3,
+    h4,
+    h5,
+    h6 {
+        font-size: 1.3rem;
+    }
+
+    [data-testid="stMetricLabel"],
+    [data-testid="stCaptionContainer"] {
+        font-size: 14px;
+    }
+
+    [data-testid="stMetricValue"] {
+        font-size: 36px;
+    }
+}

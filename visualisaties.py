@@ -76,11 +76,35 @@ except ImportError as e:
 # Globale fontgrootte voor alle Plotly grafieken
 pio.templates["smarthealth"] = go.layout.Template(
     layout=go.Layout(
-        font=dict(size=14),
-        title=dict(font=dict(size=16)),
-        xaxis=dict(title=dict(font=dict(size=13)), tickfont=dict(size=12)),
-        yaxis=dict(title=dict(font=dict(size=13)), tickfont=dict(size=12)),
-        legend=dict(font=dict(size=13)),
+        colorway=[
+            "#fd5000", "#5c95ff", "#00154d", "#2563eb", "#94a3b8", "#10b981",
+            "#ef4444", "#f59e0b", "#e86fa8", "#14b8a6", "#f97316", "#9ca3af",
+        ],
+        font=dict(
+            family='Inter, "Segoe UI", "Helvetica Neue", -apple-system, BlinkMacSystemFont, sans-serif',
+            size=13,
+            color="#1f2937",
+        ),
+        paper_bgcolor="#f7f6f2",
+        plot_bgcolor="#f7f6f2",
+        title=dict(font=dict(size=17, color="#17324d"), x=0.02, xanchor="left"),
+        xaxis=dict(
+            title=dict(font=dict(size=12, color="#64748b")),
+            tickfont=dict(size=11, color="#64748b"),
+            gridcolor="#e5e8ec",
+            zerolinecolor="#d4d9df",
+            linecolor="#d4d9df",
+        ),
+        yaxis=dict(
+            title=dict(font=dict(size=12, color="#64748b")),
+            tickfont=dict(size=11, color="#64748b"),
+            gridcolor="#e5e8ec",
+            zerolinecolor="#d4d9df",
+            linecolor="#d4d9df",
+        ),
+        legend=dict(font=dict(size=12, color="#1f2937"), bgcolor="rgba(247,246,242,0.8)"),
+        hoverlabel=dict(bgcolor="#17324d", font=dict(color="#ffffff")),
+        margin=dict(l=16, r=16, t=52, b=28),
     )
 )
 pio.templates.default = "plotly+smarthealth"

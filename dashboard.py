@@ -76,6 +76,8 @@ def _load_my_clic_participants_cached(db_url: str) -> pd.DataFrame:
 
 st.set_page_config(page_title="Smart Health Dashboard", page_icon="🏥", layout="wide", initial_sidebar_state="expanded")
 require_login()
+DASHBOARD_CSS = (CURRENT_DIR / "style.css").read_text(encoding="utf-8")
+st.markdown(f"<style>{DASHBOARD_CSS}</style>", unsafe_allow_html=True)
 translation_script = CURRENT_DIR / "update_translations.py"
 if translation_script.exists():
     try:
@@ -2085,7 +2087,7 @@ elif pagina == "🏠 Overzicht":
     df = load_main_data_filtered_by_gender_and_store(geslacht)
 
     # KPI metrics
-    c1, c2, c3, c4, c5, c6, c7 = st.columns(7)
+    c1, c2, c3, c4 = st.columns(4)
 
     c1.metric(t("Deelnemers"), f"{_count_unique_participants(df):,}")
     
@@ -2103,6 +2105,7 @@ elif pagina == "🏠 Overzicht":
               delta=f"{stress_pct:.1f}% {_pct_context_label(geslacht)}",
               delta_color="off")
 
+    c5, c6, c7 = st.columns(3)
     bmi_count, _, bmi_pct = _bereken_kpi_telling(df, *OVERZICHTS_KPI_SPECS['Overgewicht'])
     c5.metric(t("Overgewicht"), f"{bmi_count:,}",
               delta=f"{bmi_pct:.1f}% {_pct_context_label(geslacht)}",
@@ -2117,6 +2120,58 @@ elif pagina == "🏠 Overzicht":
     c7.metric(t("Niet fysiek actief"), f"{bew_count:,}",
               delta=f"{bew_pct:.1f}% {_pct_context_label(geslacht)}",
               delta_color="off")
+
+    st.markdown("---")
+
+    st.subheader(t("Gezondheidsindicatoren in één oogopslag"))
+    st.caption(t(
+        "Aandeel deelnemers met een verhoogde indicator. Het aantal geldige metingen kan per indicator verschillen."
+    ))
+    risico_rows = []
+    for label in ("Hoog hart risico", "Hoog stress", "Overgewicht", "Slechte slaap", "Niet fysiek actief"):
+        aantal, geldig, percentage = _bereken_kpi_telling(
+            df, *OVERZICHTS_KPI_SPECS[label]
+        )
+        if geldig:
+            risico_rows.append({
+                "indicator": t(label),
+                "percentage": percentage,
+                "aantal": aantal,
+                "geldig": geldig,
+            })
+
+    if risico_rows:
+        risico_rows.sort(key=lambda row: row["percentage"])
+        risico_fig = go.Figure(go.Bar(
+            x=[row["percentage"] for row in risico_rows],
+            y=[row["indicator"] for row in risico_rows],
+            orientation="h",
+            marker_color="#fd5000",
+            marker_line_width=0,
+            text=[f"{row['percentage']:.1f}%" for row in risico_rows],
+            textposition="outside",
+            customdata=[[row["aantal"], row["geldig"]] for row in risico_rows],
+            hovertemplate=(
+                "%{y}<br>%{x:.1f}%<br>"
+                + t("Deelnemers met indicator")
+                + ": %{customdata[0]} / %{customdata[1]}<extra></extra>"
+            ),
+        ))
+        risico_fig.update_layout(
+            height=330,
+            margin=dict(l=12, r=42, t=12, b=36),
+            showlegend=False,
+            xaxis=dict(
+                title=t("Percentage van geldige metingen"),
+                range=[0, 100],
+                ticksuffix="%",
+                rangemode="tozero",
+            ),
+            yaxis=dict(title=None, automargin=True),
+        )
+        p(risico_fig, participants_df=df)
+    else:
+        st.info(t("Geen indicatorgegevens beschikbaar voor deze selectie."))
 
     st.markdown("---")
 
