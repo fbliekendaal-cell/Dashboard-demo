@@ -51,7 +51,7 @@ from data_ingestion import (
 )
 from helpers import (
     filter_by_gender, calculate_kpi_count, get_numeric_clean,
-    export_to_csv, normalize_search_text, search_variable_specs
+    export_to_csv, search_variable_specs
     , _maak_net_label
 )
 
@@ -443,19 +443,6 @@ AFDELING_KOLOMMEN = ["department", "afdeling", "team", "business_unit"]
 FUNCTIE_KOLOMMEN = ["function", "functie", "job_title", "role"]
 MIN_VISUALISATIE_DEELNEMERS = 1
 MIN_INTERNATIONALE_DEELNEMERS = 6
-
-
-def _tab_default_for_path(path: str | None, labels: list[str]) -> str | None:
-    """Return the tab label matching a segment of a search path."""
-    if not path:
-        return None
-    targets = [normalize_search_text(segment) for segment in path.split(' → ')[::-1]]
-    for target in targets:
-        for label in labels:
-            normalized_label = normalize_search_text(label)
-            if target == normalized_label or target in normalized_label or normalized_label in target:
-                return label
-    return None
 
 
 def filter_geslacht(df: pd.DataFrame, geslacht: str) -> pd.DataFrame:
@@ -1966,145 +1953,50 @@ with st.sidebar:
 
     st.markdown("---")
 
-    pagina_opties = ["🏠 Overzicht", "🗺️ Kaarten", "📊 Variabelen verkenner", "🥗 Dieet & BMI", "📈 Longitudinale analyse", "🏢 Per opdrachtgever", "🛒 Producteffect", "📋 Vragenlijstgedrag", "🛍️ Kopersprofiel", "🔍 Datakwaliteit", "📉 Outlier analyse", "⚖️ T-toets man vs vrouw", "🔗 Correlaties", "🤖 ML Model"]
-    pagina_opties.append("🧪 Test")
+    pagina_groepen = {
+        "Inzichten": ["Overzicht", "Snelle statistieken", "Kaarten"],
+        "Organisaties & gedrag": [
+            "Per opdrachtgever",
+            "Vragenlijstgedrag",
+            "Kopersprofiel",
+            "Producteffect",
+        ],
+        "Scores & ontwikkeling": ["Dieet & BMI", "Longitudinale analyse"],
+        "Onderzoek & datakwaliteit": [
+            "Variabelen verkenner",
+            "Datakwaliteit",
+            "Outlier analyse",
+            "T-toets man vs vrouw",
+            "Correlaties",
+        ],
+        "Modellen": ["ML Model"],
+        "Testomgeving": ["Test"],
+    }
 
-    visualisatie_paden = [
-        {'pad': ['Overzicht', 'Demografisch'], 'pagina': '🏠 Overzicht'},
-        {'pad': ['Overzicht', 'Cardiovasculair risico'], 'pagina': '🏠 Overzicht'},
-        {'pad': ['Overzicht', 'BMI'], 'pagina': '🏠 Overzicht'},
-        {'pad': ['Overzicht', 'Stress'], 'pagina': '🏠 Overzicht'},
-        {'pad': ['Overzicht', 'Leefstijl'], 'pagina': '🏠 Overzicht'},
-        {'pad': ['Overzicht', 'Platformgroei'], 'pagina': '🏠 Overzicht'},
-        {'pad': ['Overzicht', 'Artikelgebruik'], 'pagina': '🏠 Overzicht'},
-        {'pad': ['Kaarten'], 'pagina': '🗺️ Kaarten'},
-        {'pad': ['Variabelen verkenner'], 'pagina': '📊 Variabelen verkenner'},
-        {'pad': ['Dieet & BMI', 'Verdeling dieetkwaliteit'], 'pagina': '🥗 Dieet & BMI'},
-        {'pad': ['Dieet & BMI', 'Dieet vs BMI'], 'pagina': '🥗 Dieet & BMI'},
-        {'pad': ['Dieet & BMI', 'Dieet naar geslacht'], 'pagina': '🥗 Dieet & BMI'},
-        {'pad': ['Dieet & BMI', 'Internationale vergelijking'], 'pagina': '🥗 Dieet & BMI'},
-        {'pad': ['Longitudinale analyse', 'BMI vs Beweging'], 'pagina': '📈 Longitudinale analyse'},
-        {'pad': ['Longitudinale analyse', 'Scoreverandering per factor'], 'pagina': '📈 Longitudinale analyse'},
-        {'pad': ['Longitudinale analyse', 'Gemiddelde score over tijd'], 'pagina': '📈 Longitudinale analyse'},
-        {'pad': ['Datakwaliteit', 'Grafiek'], 'pagina': '🔍 Datakwaliteit'},
-        {'pad': ['Datakwaliteit', 'Tabel'], 'pagina': '🔍 Datakwaliteit'},
-        {'pad': ['Datakwaliteit', 'Duplicaat analyse'], 'pagina': '🔍 Datakwaliteit'},
-        {'pad': ['Outlier analyse', 'Overzichtstabel'], 'pagina': '📉 Outlier analyse'},
-        {'pad': ['Outlier analyse', 'Boxplot per variabele'], 'pagina': '📉 Outlier analyse'},
-        {'pad': ['T-toets man vs vrouw', 'Forest plot'], 'pagina': '⚖️ T-toets man vs vrouw'},
-        {'pad': ['T-toets man vs vrouw', 'Volledige tabel'], 'pagina': '⚖️ T-toets man vs vrouw'},
-        {'pad': ['Correlaties', 'Correlatiematrix'], 'pagina': '🔗 Correlaties'},
-        {'pad': ['Correlaties', 'Scatterplot'], 'pagina': '🔗 Correlaties'},
-        {'pad': ['Per opdrachtgever', 'Snapshot scores'], 'pagina': '🏢 Per opdrachtgever'},
-        {'pad': ['Per opdrachtgever', 'Score verbetering over tijd'], 'pagina': '🏢 Per opdrachtgever'},
-        {'pad': ['Vragenlijstgedrag', 'Invulpercentages'], 'pagina': '📋 Vragenlijstgedrag'},
-        {'pad': ['Vragenlijstgedrag', 'Populairste combinaties'], 'pagina': '📋 Vragenlijstgedrag'},
-        {'pad': ['Vragenlijstgedrag', 'Herhaalinvullers'], 'pagina': '📋 Vragenlijstgedrag'},
-        {'pad': ['Vragenlijstgedrag', 'Afhaakgedrag'], 'pagina': '📋 Vragenlijstgedrag'},
-        {'pad': ['Kopersprofiel', 'Scores per groep'], 'pagina': '🛍️ Kopersprofiel'},
-        {'pad': ['Kopersprofiel', 'Verdeling aankoopdatum'], 'pagina': '🛍️ Kopersprofiel'},
-        {'pad': ['Producteffect', 'Meest gekochte producten'], 'pagina': '🛒 Producteffect'},
-        {'pad': ['ML Model', 'Gebruikerssegmentatie'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Leefstijlscore voorspelling'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Afhaakrisico'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Voorspelling scoreverbetering'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Product- en aankoopmodel'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Bloeddruk categorie voorspelling'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Cardiovasculair risico voorspelling'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Leefstijlmodel', 'Belangrijkste voorspellers'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Leefstijlmodel', 'Model evaluatie'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Bloeddrukmodel', 'Belangrijkste voorspellers'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Bloeddrukmodel', 'Model evaluatie'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Hartrisicomodel', 'Belangrijkste voorspellers'], 'pagina': '🤖 ML Model'},
-        {'pad': ['ML Model', 'Hartrisicomodel', 'Model evaluatie'], 'pagina': '🤖 ML Model'},
-        {'pad': ['Test', 'Risicomigratie'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Risicomigratie', 'Transition Matrix'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Engagement & dataflow', 'Herhaalde vragenlijst & scores'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Engagement & dataflow', 'Account dataflow'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Engagement & dataflow', 'Engagement per opdrachtgever'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Engagement & dataflow', 'Engagement per opdrachtgever', 'Ranking & benchmark'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Engagement & dataflow', 'Engagement per opdrachtgever', 'Uitsplitsing'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Engagement & dataflow', 'Engagement per opdrachtgever', 'Trend'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Looker Studio'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Looker Studio', 'Datum filter'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Looker Studio', 'KPI Metrics'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Looker Studio', 'Weekly User & Engagement Performance'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Looker Studio', 'Page Performance Overview', 'Alle content'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Looker Studio', 'Page Performance Overview', 'Content'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Looker Studio', 'Page Performance Overview', 'Orderable'], 'pagina': '🧪 Test'},
-        {'pad': ['Test', 'Looker Studio', 'Top Partners by Views'], 'pagina': '🧪 Test'},
+    pagina_opties = [
+        pagina
+        for paginas in pagina_groepen.values()
+        for pagina in paginas
     ]
+    pagina_naar_groep = {
+        pagina: groep
+        for groep, paginas in pagina_groepen.items()
+        for pagina in paginas
+    }
 
-    # ── GLOBALE ZOEKBALK ──────────────────────────────────────────────────────
-    st.markdown(f"**{tr('Zoeken', lang)}**")
-    search_query = st.text_input(tr("Zoek binnen het dashboard...", lang), key="global_search_input", label_visibility="collapsed", placeholder=tr("bijv. hart, stress, BMI...", lang))
-
-    if search_query:
-        from variabelen import VARIABELEN
-
-        zoekterm = normalize_search_text(search_query)
-        # Zoek in pagina titels
-        page_results = []
-        for i, p_name in enumerate(pagina_opties):
-            if all(term in normalize_search_text(tr(p_name, lang)) for term in zoekterm.split()):
-                page_results.append((p_name, i))
-        
-        # Zoek in variabelen
-        var_results = search_variable_specs(VARIABELEN, search_query)
-
-        # Zoek in visualisaties met een expliciet navigatiepad
-        visualization_results = [
-            item for item in visualisatie_paden
-            if item['pagina'] in pagina_opties
-            and all(term in normalize_search_text(' '.join(item['pad'])) for term in zoekterm.split())
-        ]
-
-        if page_results or var_results or visualization_results:
-            with st.container():
-                st.markdown(f"*{tr('Resultaten', lang)}:*")
-                for p_name, idx in page_results:
-                    if st.button(f"📍 {tr(p_name, lang)}", key=f"glob_res_p_{idx}", width="stretch"):
-                        st.session_state['nav_active_index'] = idx
-                        st.session_state['nav_selectbox'] = pagina_opties[idx]
-                        st.rerun()
-                
-                for v in var_results[:8]: # Limiteer resultaten voor overzichtelijkheid
-                    if st.button(f"📊 {tr(v['label'], lang)}", key=f"glob_res_v_{v['kolom']}", width="stretch"):
-                        # Ga naar Variabelen Verkenner
-                        explorer_idx = [i for i, p in enumerate(pagina_opties) if "Variabelen verkenner" in p][0]
-                        st.session_state['nav_active_index'] = explorer_idx
-                        st.session_state['nav_selectbox'] = pagina_opties[explorer_idx]
-                        st.session_state['explorer_search_query'] = tr(v['label'], lang)
-                        st.rerun()
-
-                for item in visualization_results:
-                    pad = ' → '.join(item['pad'])
-                    target_index = pagina_opties.index(item['pagina']) if item['pagina'] in pagina_opties else None
-                    if target_index is not None and st.button(
-                        tr(pad, lang),
-                        key=f"glob_res_visualisatie_{normalize_search_text(pad)}",
-                        width="stretch",
-                    ):
-                        st.session_state['nav_active_index'] = target_index
-                        st.session_state['nav_selectbox'] = pagina_opties[target_index]
-                        st.session_state['pending_navigation_path'] = pad
-                        st.rerun()
-        else:
-            st.caption(tr("Geen resultaten gevonden.", lang))
-    
-    st.markdown("---")
+    def _selecteer_eerste_pagina_van_groep() -> None:
+        eerste_pagina = pagina_groepen[st.session_state["nav_category"]][0]
+        st.session_state["nav_selectbox"] = eerste_pagina
+        st.session_state["nav_active_index"] = pagina_opties.index(eerste_pagina)
 
     st.markdown(f"**{tr('Navigatie', lang)}**")
     st.caption(tr("Kies een dashboardpagina. De filterselecties blijven actief op alle pagina's.", lang))
 
-    # Ruim verouderde navigatiestate op: als de opgeslagen paginawaarde niet
-    # meer in de lijst staat (bijv. "🧪 Test" voor een niet-admin, of een
-    # hernoemde pagina), resetten we naar het Overzicht om een
-    # StreamlitAPIException op de selectbox te voorkomen.
     _nav_state = st.session_state.get('nav_selectbox')
     if _nav_state is not None and _nav_state not in pagina_opties:
         st.session_state.pop('nav_selectbox', None)
         st.session_state['nav_active_index'] = 0
+        _nav_state = None
 
     raw_nav_index = st.session_state.get('nav_active_index', 0)
     try:
@@ -2113,20 +2005,32 @@ with st.sidebar:
         nav_active_index = 0
     if not 0 <= nav_active_index < len(pagina_opties):
         nav_active_index = 0
+    if _nav_state is None:
+        _nav_state = pagina_opties[nav_active_index]
 
-    pagina = st.selectbox(
-        tr("Navigatie", lang),
-        pagina_opties,
-        index=nav_active_index,
-        key='nav_selectbox',
+    nav_category = st.session_state.get("nav_category")
+    if nav_category not in pagina_groepen or _nav_state not in pagina_groepen[nav_category]:
+        nav_category = pagina_naar_groep[_nav_state]
+        st.session_state["nav_category"] = nav_category
+
+    st.selectbox(
+        tr("Categorie", lang),
+        list(pagina_groepen),
+        key="nav_category",
         format_func=lambda x: tr(x, lang),
-        label_visibility="collapsed",
+        on_change=_selecteer_eerste_pagina_van_groep,
+    )
+    nav_paginas = pagina_groepen[st.session_state["nav_category"]]
+    pagina = st.selectbox(
+        tr("Pagina", lang),
+        nav_paginas,
+        index=nav_paginas.index(_nav_state),
+        key="nav_selectbox",
+        format_func=lambda x: tr(x, lang),
     )
     st.session_state['nav_active_index'] = pagina_opties.index(pagina)
 
-    pending_navigation_path = st.session_state.get('pending_navigation_path')
-    if pending_navigation_path:
-        st.info(f"Gevonden in: {pending_navigation_path}")
+    st.session_state.pop('pending_navigation_path', None)
 
     st.markdown("---")
     st.markdown(f"**{tr('Data Management', lang)}**")
@@ -2157,7 +2061,7 @@ with st.sidebar:
 
     st.markdown("---")
 
-    st.markdown(f"**{tr('🔎 Snelle statistieken', lang)}**")
+    st.markdown(f"**{tr('Snelle statistieken', lang)}**")
     with st.expander(tr("Filter & bekijk", lang), expanded=False):
         df_alle = load_main_data_filtered_by_store()
         df_sub = pd.DataFrame()
@@ -2238,7 +2142,7 @@ with st.sidebar:
 # ═════════════════════════════════════════════════════════════════════════════
 # OVERZICHT
 # ═════════════════════════════════════════════════════════════════════════════
-if pagina == "🏠 Overzicht":
+if pagina == "Overzicht":
     st.title(tr("Smart Health — Wetenschappersdashboard", lang))
     geslacht_badge(geslacht)
     st.markdown(tr("Interactief overzicht van de PMO data van Smart Health.", lang))
@@ -2294,8 +2198,7 @@ if pagina == "🏠 Overzicht":
         "📰 Artikelgebruik" if lang == "nl" else "📰 Article usage",
     ]
     tab_demo, tab_cardio, tab_bmi, tab_stress, tab_leefstijl, tab_groei, tab_artikelen = st.tabs(
-        overzicht_tab_labels,
-        default=_tab_default_for_path(pending_navigation_path, overzicht_tab_labels),
+        overzicht_tab_labels
     )
 
     df_alle = load_main_data_filtered_by_store()
@@ -2347,7 +2250,7 @@ if pagina == "🏠 Overzicht":
 # ═════════════════════════════════════════════════════════════════════════════
 # KAARTEN
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "🗺️ Kaarten":
+elif pagina == "Kaarten":
     st.title(tr("Geografische kaarten", lang))
 
     kaarten = {
@@ -2391,7 +2294,7 @@ elif pagina == "🗺️ Kaarten":
 # ═════════════════════════════════════════════════════════════════════════════
 # VISUALISATIES
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "📊 Variabelen verkenner":
+elif pagina == "Variabelen verkenner":
     st.title(tr("EDA Visualisaties", lang))
     geslacht_badge(geslacht)
 
@@ -2450,7 +2353,7 @@ elif pagina == "📊 Variabelen verkenner":
 # ═════════════════════════════════════════════════════════════════════════════
 # DIEET & BMI
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "🥗 Dieet & BMI":
+elif pagina == "Dieet & BMI":
     st.title(tr("Dieet & BMI", lang))
     geslacht_badge(geslacht)
     st.caption(
@@ -2460,10 +2363,7 @@ elif pagina == "🥗 Dieet & BMI":
 
     df = load_main_data_filtered_by_gender_and_store(geslacht)
     dieet_tab_labels = [t("Verdeling dieetkwaliteit"), t("Dieet vs BMI"), t("Dieet naar geslacht"), t("Internationale vergelijking")]
-    tab1, tab2, tab3, tab4 = st.tabs(
-        dieet_tab_labels,
-        default=_tab_default_for_path(pending_navigation_path, dieet_tab_labels),
-    )
+    tab1, tab2, tab3, tab4 = st.tabs(dieet_tab_labels)
 
     with tab1:
         p(maak_dieet_verdeling_plot(df, geslacht=geslacht, lang=lang), participants_df=df)
@@ -2605,7 +2505,7 @@ elif pagina == "🥗 Dieet & BMI":
 # ═════════════════════════════════════════════════════════════════════════════
 # LONGITUDINALE ANALYSE
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "📈 Longitudinale analyse":
+elif pagina == "Longitudinale analyse":
     st.title(tr("Longitudinale analyse", lang))
     geslacht_badge(geslacht)
     st.caption(tr("Scores over tijd op basis van alle beschikbare herhaalde metingen.", lang))
@@ -2617,10 +2517,7 @@ elif pagina == "📈 Longitudinale analyse":
     df_long_participants = filter_geslacht(df_long, geslacht)
 
     longitudinale_tab_labels = [t("BMI vs Beweging"), t("Scoreverandering per factor"), t("Gemiddelde score over tijd")]
-    tab1, tab2, tab3 = st.tabs(
-        longitudinale_tab_labels,
-        default=_tab_default_for_path(pending_navigation_path, longitudinale_tab_labels),
-    ) # New tab
+    tab1, tab2, tab3 = st.tabs(longitudinale_tab_labels) # New tab
 
     with tab1:
         st.subheader(t("BMI vs Beweging over tijd"))
@@ -2704,7 +2601,7 @@ elif pagina == "📈 Longitudinale analyse":
 # ═════════════════════════════════════════════════════════════════════════════
 # DATAKWALITEIT
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "🔍 Datakwaliteit":
+elif pagina == "Datakwaliteit":
     st.title(tr("Datakwaliteit", lang))
     geslacht_badge(geslacht)
     st.caption(tr("Overzicht van missende waarden en basisstatistieken per variabele.", lang))
@@ -2754,10 +2651,7 @@ elif pagina == "🔍 Datakwaliteit":
     st.markdown("---")
 
     kwaliteit_tab_labels = [t("Grafiek"), t("Tabel"), t("Duplicaat analyse")]
-    tab1, tab2, tab3 = st.tabs(
-        kwaliteit_tab_labels,
-        default=_tab_default_for_path(pending_navigation_path, kwaliteit_tab_labels),
-    )
+    tab1, tab2, tab3 = st.tabs(kwaliteit_tab_labels)
     with tab1:
         if df_kwaliteit_gefilterd.empty:
             st.info(t("Geen variabelen met ≥{min_missend}% missende waarden.", min_missend=min_missend))
@@ -2780,7 +2674,7 @@ elif pagina == "🔍 Datakwaliteit":
 # ═════════════════════════════════════════════════════════════════════════════
 # OUTLIER ANALYSE
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "📉 Outlier analyse":
+elif pagina == "Outlier analyse":
     st.title(tr("Outlier analyse", lang))
     geslacht_badge(geslacht)
     st.caption(
@@ -2791,10 +2685,7 @@ elif pagina == "📉 Outlier analyse":
     df_outliers = get_outliers(geslacht, filter_signature=get_global_filter_signature())
 
     outlier_tab_labels = [t("Overzichtstabel"), t("Boxplot per variabele")]
-    tab1, tab2 = st.tabs(
-        outlier_tab_labels,
-        default=_tab_default_for_path(pending_navigation_path, outlier_tab_labels),
-    )
+    tab1, tab2 = st.tabs(outlier_tab_labels)
 
     with tab1:
         st.dataframe(
@@ -2827,7 +2718,7 @@ elif pagina == "📉 Outlier analyse":
 # ═════════════════════════════════════════════════════════════════════════════
 # T-TOETS
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "⚖️ T-toets man vs vrouw":
+elif pagina == "T-toets man vs vrouw":
     st.title(tr("T-toets: mannen vs vrouwen", lang))
     st.caption(
         t("Welch t-toets per variabele. Cohen's d = effectgrootte. Blauw = mannen hoger, roze = vrouwen hoger. Doorzichtig = niet significant (p ≥ 0.05).")
@@ -2837,10 +2728,7 @@ elif pagina == "⚖️ T-toets man vs vrouw":
     df_toets_basis = load_main_data_filtered_by_store()
 
     toets_tab_labels = [t("Forest plot"), t("Volledige tabel")]
-    tab1, tab2 = st.tabs(
-        toets_tab_labels,
-        default=_tab_default_for_path(pending_navigation_path, toets_tab_labels),
-    )
+    tab1, tab2 = st.tabs(toets_tab_labels)
 
     with tab1:
         alle_t_toets_vars = {**LEEFSTIJL_SCORES, **RUWE_WAARDEN, **T_TOETS_EXTRA_VARIABELEN}
@@ -2896,7 +2784,7 @@ elif pagina == "⚖️ T-toets man vs vrouw":
 # ═════════════════════════════════════════════════════════════════════════════
 # CORRELATIES
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "🔗 Correlaties":
+elif pagina == "Correlaties":
     st.title(tr("Correlaties", lang))
     geslacht_badge(geslacht)
     st.caption(
@@ -2905,10 +2793,7 @@ elif pagina == "🔗 Correlaties":
 
     df = load_main_data_filtered_by_gender_and_store(geslacht)
     correlatie_tab_labels = [t("Correlatiematrix"), t("Scatterplot")]
-    tab1, tab2 = st.tabs(
-        correlatie_tab_labels,
-        default=_tab_default_for_path(pending_navigation_path, correlatie_tab_labels),
-    )
+    tab1, tab2 = st.tabs(correlatie_tab_labels)
 
     with tab1:
         alle_corr_vars = {
@@ -3009,17 +2894,14 @@ elif pagina == "🔗 Correlaties":
 # PRODUCTEFFECT# ═════════════════════════════════════════════════════════════════════════════
 # PER OPDRACHTGEVER
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "🏢 Per opdrachtgever":
+elif pagina == "Per opdrachtgever":
     st.title(tr("Scores per opdrachtgever", lang))
     geslacht_badge(geslacht)
     st.caption(t("Vergelijking van gemiddelde scores per opdrachtgever (store)."))
 
     # ── TAB 1: Snapshot scores per opdrachtgever ───────────────────────────────
     opdrachtgever_tab_labels = [t("📊 Snapshot scores"), t("📈 Score verbetering over tijd")]
-    tab1, tab2 = st.tabs(
-        opdrachtgever_tab_labels,
-        default=_tab_default_for_path(pending_navigation_path, opdrachtgever_tab_labels),
-    )
+    tab1, tab2 = st.tabs(opdrachtgever_tab_labels)
 
     with tab1:
         INDICATOREN_OPDRACHTGEVER = {
@@ -3249,7 +3131,7 @@ elif pagina == "🏢 Per opdrachtgever":
 # ═════════════════════════════════════════════════════════════════════════════
 # PRODUCTEFFECT
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "🛒 Producteffect":
+elif pagina == "Producteffect":
     st.title(tr("Producteffect op gezondheidsscores", lang))
     st.caption(
         t("Vergelijking van gemiddelde scores tussen gebruikers die een product hebben gekocht en gebruikers die niets hebben gekocht.")
@@ -3294,7 +3176,7 @@ elif pagina == "🛒 Producteffect":
 # ═════════════════════════════════════════════════════════════════════════════
 # VRAGENLIJSTGEDRAG
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "📋 Vragenlijstgedrag":
+elif pagina == "Vragenlijstgedrag":
     st.title(tr("Vragenlijstgedrag", lang))
     geslacht_badge(geslacht)
     st.caption(t("Wie vullen meerdere vragenlijsten in, welke combinaties komen het meest voor, wie herhaalt dezelfde vragenlijst en waar lijkt afhaken op te treden?"))
@@ -3325,10 +3207,7 @@ elif pagina == "📋 Vragenlijstgedrag":
         st.markdown("---")
 
         vragenlijst_tab_labels = [t("Invulpercentages"), t("Populairste combinaties"), t("Herhaalinvullers"), t("Afhaakgedrag")]
-        tab1, tab2, tab3, tab4 = st.tabs(
-            vragenlijst_tab_labels,
-            default=_tab_default_for_path(pending_navigation_path, vragenlijst_tab_labels),
-        )
+        tab1, tab2, tab3, tab4 = st.tabs(vragenlijst_tab_labels)
 
         with tab1:
             st.subheader(t("Deelname per vragenlijst"))
@@ -3385,7 +3264,7 @@ elif pagina == "📋 Vragenlijstgedrag":
 # ═════════════════════════════════════════════════════════════════════════════
 # KOPERSPROFIEL
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "🛍️ Kopersprofiel":
+elif pagina == "Kopersprofiel":
     st.title(tr("Kopersprofiel: wie kopen er eerder?", lang))
     st.caption(t(
         "Vergelijking van vroege kopers (eerste aankoop ≤90 dagen na registratie), "
@@ -3433,10 +3312,7 @@ elif pagina == "🛍️ Kopersprofiel":
         st.markdown("---")
 
         kopers_tab_labels = [t("Scores per groep"), t("Verdeling aankoopdatum")]
-        tab1, tab2 = st.tabs(
-            kopers_tab_labels,
-            default=_tab_default_for_path(pending_navigation_path, kopers_tab_labels),
-        )
+        tab1, tab2 = st.tabs(kopers_tab_labels)
 
         with tab1:
             p(fig_profiel, participants_df=df_scores_groepen)
@@ -3463,7 +3339,7 @@ elif pagina == "🛍️ Kopersprofiel":
 
     except Exception as e:
         st.error(t("Fout: {e}", e=e))
-elif pagina == "🔎 Snelle statistieken":
+elif pagina == "Snelle statistieken":
     st.title(tr("Snelle statistieken", lang))
     st.caption(tr("Stel filters in en zie direct de statistieken voor die subgroep.", lang))
 
@@ -3619,7 +3495,7 @@ elif pagina == "🔎 Snelle statistieken":
 # ═════════════════════════════════════════════════════════════════════════════
 # ML MODEL
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "🤖 ML Model":
+elif pagina == "ML Model":
     st.title(tr("Machine Learning Modellen", lang))
     st.caption(
         t("Twee voorspellingsmodellen voor leefstijlscore en cardiovasculair risico.")
@@ -3694,10 +3570,7 @@ elif pagina == "🤖 ML Model":
         st.info(t("Geen van de ML-modellen kon worden getraind met de huidige dataset."))
         st.stop()
 
-    tabs = st.tabs(
-        ml_tab_names,
-        default=_tab_default_for_path(pending_navigation_path, ml_tab_names),
-    )
+    tabs = st.tabs(ml_tab_names)
     tab_map = dict(zip(ml_tab_names, tabs))
 
     # ── GEBRUIKERSSEGMENTATIE ──────────────────────────────────────────────────
@@ -4133,7 +4006,7 @@ elif pagina == "🤖 ML Model":
 # ═════════════════════════════════════════════════════════════════════════════
 # TESTOMGEVING
 # ═════════════════════════════════════════════════════════════════════════════
-elif pagina == "🧪 Test":
+elif pagina == "Test":
     st.title("🧪 " + tr("Testomgeving voor nieuwe visualisaties", lang))
     st.info(t("Deze pagina bevat experimentele visualisaties gebaseerd op gezondheidswetenschappelijke principes."))
 
@@ -4142,10 +4015,7 @@ elif pagina == "🧪 Test":
         t("Engagement & dataflow"),
         "Looker Studio",
     ]
-    tab_migratie, tab_engagement, tab_looker = st.tabs(
-        test_tab_labels,
-        default=_tab_default_for_path(pending_navigation_path, test_tab_labels),
-    )
+    tab_migratie, tab_engagement, tab_looker = st.tabs(test_tab_labels)
 
     with tab_migratie:
         df_long = get_longitudinale_data()
@@ -4250,10 +4120,7 @@ elif pagina == "🧪 Test":
             t("Account dataflow"),
             t("Engagement per opdrachtgever"),
         ]
-        sub_invul, sub_dataflow, sub_engagement = st.tabs(
-            engagement_tab_labels,
-            default=_tab_default_for_path(pending_navigation_path, engagement_tab_labels),
-        )
+        sub_invul, sub_dataflow, sub_engagement = st.tabs(engagement_tab_labels)
 
         with sub_invul:
             st.subheader(t("Scoreverandering bij herhaald invullen van dezelfde vragenlijst"))
@@ -4457,8 +4324,7 @@ elif pagina == "🧪 Test":
                         t("Ranking & benchmark"), t("Uitsplitsing"), t("Trend"),
                     ]
                     eng_rank, eng_breakdown, eng_trend = st.tabs(
-                        engagement_detail_tab_labels,
-                        default=_tab_default_for_path(pending_navigation_path, engagement_detail_tab_labels),
+                        engagement_detail_tab_labels
                     )
 
                     with eng_rank:
@@ -4819,10 +4685,7 @@ elif pagina == "🧪 Test":
                         t("Content"),
                         t("Orderable"),
                     ]
-                    pp_tab1, pp_tab2, pp_tab3 = st.tabs(
-                        performance_tab_labels,
-                        default=_tab_default_for_path(pending_navigation_path, performance_tab_labels),
-                    )
+                    pp_tab1, pp_tab2, pp_tab3 = st.tabs(performance_tab_labels)
 
                     page_type_map = [
                         'all',
