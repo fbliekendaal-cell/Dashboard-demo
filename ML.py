@@ -28,6 +28,7 @@ if TYPE_CHECKING:
         VotingClassifier,
         VotingRegressor,
     )
+    from sklearn.dummy import DummyRegressor
     from sklearn.impute import SimpleImputer
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import confusion_matrix, precision_recall_curve, recall_score
@@ -52,6 +53,7 @@ try:
         VotingClassifier,
         VotingRegressor,
     )
+    from sklearn.dummy import DummyRegressor
     from sklearn.impute import SimpleImputer
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import confusion_matrix, precision_recall_curve, recall_score
@@ -74,6 +76,7 @@ except Exception as e:
     RandomForestRegressor = cast(Any, None)
     VotingClassifier = cast(Any, None)
     VotingRegressor = cast(Any, None)
+    DummyRegressor = cast(Any, None)
     SimpleImputer = cast(Any, None)
     LogisticRegression = cast(Any, None)
     confusion_matrix = cast(Any, None)
@@ -939,6 +942,97 @@ def _attach_grouped_regression_cv_metrics(
     }
 
 
+def _select_improvement_regressor(
+    X: pd.DataFrame,
+    y: pd.Series,
+    groups: pd.Series,
+) -> tuple[Any, dict[str, Any]]:
+    from sklearn.metrics import mean_absolute_error
+
+    candidates = {
+        'voting_ensemble': _make_regressor(n_estimators=280),
+        'regularized_gradient_boosting': Pipeline([
+            ('imputer', SimpleImputer(strategy='median')),
+            ('model', GradientBoostingRegressor(
+                n_estimators=320,
+                learning_rate=0.03,
+                max_depth=2,
+                min_samples_leaf=4,
+                subsample=0.8,
+                loss='huber',
+                random_state=42,
+            )),
+        ]),
+        'extra_trees': Pipeline([
+            ('imputer', SimpleImputer(strategy='median')),
+            ('model', ExtraTreesRegressor(
+                n_estimators=320,
+                min_samples_leaf=3,
+                max_features=0.8,
+                random_state=42,
+                n_jobs=-1,
+            )),
+        ]),
+        'zero_baseline': Pipeline([
+            ('imputer', SimpleImputer(strategy='median')),
+            ('model', DummyRegressor(strategy='constant', constant=0.0)),
+        ]),
+    }
+    n_splits = min(5, int(groups.nunique()))
+    if n_splits < 2:
+        return candidates['voting_ensemble'], {
+            'selection_model': 'voting_ensemble',
+            'selection_cv_mae': None,
+        }
+
+    cv_splits = list(GroupKFold(n_splits=n_splits).split(X, y, groups))
+    baseline_fold_maes = np.asarray([
+        mean_absolute_error(y.iloc[validation_indices], np.zeros(len(validation_indices)))
+        for _, validation_indices in cv_splits
+    ])
+    candidate_scores: dict[str, dict[str, float]] = {}
+    for name, candidate in candidates.items():
+        scores = cross_validate(
+            candidate,
+            X,
+            y,
+            groups=groups,
+            cv=cv_splits,
+            scoring={'r2': 'r2', 'neg_mean_absolute_error': 'neg_mean_absolute_error'},
+            error_score='raise',
+        )
+        candidate_scores[name] = {
+            'r2_mean': float(scores['test_r2'].mean()),
+            'r2_std': float(scores['test_r2'].std()),
+            'mae_mean': float(-scores['test_neg_mean_absolute_error'].mean()),
+            'mae_std': float(scores['test_neg_mean_absolute_error'].std()),
+        }
+
+    selected_name = min(
+        candidate_scores,
+        key=lambda name: candidate_scores[name]['mae_mean'],
+    )
+    selected_scores = candidate_scores[selected_name]
+    baseline_mae = float(baseline_fold_maes.mean())
+    return candidates[selected_name], {
+        'selection_model': selected_name,
+        'selection_cv_mae': selected_scores['mae_mean'],
+        'selection_cv_mae_std': selected_scores['mae_std'],
+        'r2_mean': selected_scores['r2_mean'],
+        'r2_std': selected_scores['r2_std'],
+        'mae_mean': selected_scores['mae_mean'],
+        'mae_std': selected_scores['mae_std'],
+        'cv_baseline_mae': baseline_mae,
+        'cv_baseline_mae_std': float(baseline_fold_maes.std()),
+        'cv_mae_improvement_over_baseline': baseline_mae - selected_scores['mae_mean'],
+        'cv_mae_skill_vs_baseline': (
+            float(1.0 - selected_scores['mae_mean'] / baseline_mae)
+            if baseline_mae > 0
+            else 0.0
+        ),
+    }
+
+
 def train_next_lifestyle_model(df: pd.DataFrame, force_retrain: bool = False):
     del df, force_retrain
     history_df = _load_next_lifestyle_training_data()
@@ -1180,15 +1274,24 @@ def train_improvement_model(df: pd.DataFrame, force_retrain: bool = False):
         IMPROVEMENT_FEATURES,
         group_col='participant_id',
     )
-    model = _make_regressor(n_estimators=280)
+    model, selection_metrics = _select_improvement_regressor(
+        X_train,
+        y_train,
+        train_groups,
+    )
     model.fit(X_train, y_train)
-    _attach_grouped_regression_cv_metrics(model, X_train, y_train, train_groups)
-    from sklearn.metrics import mean_absolute_error, r2_score
-    model.cv_metrics.update({
-        'holdout_mae': float(mean_absolute_error(y_test, model.predict(X_test))),
+    from sklearn.metrics import accuracy_score, mean_absolute_error, r2_score, recall_score
+    holdout_predictions = model.predict(X_test)
+    model.cv_metrics = {
+        **selection_metrics,
+        'holdout_mae': float(mean_absolute_error(y_test, holdout_predictions)),
         'holdout_baseline_mae': float(mean_absolute_error(y_test, np.zeros(len(y_test)))),
-        'holdout_r2': float(r2_score(y_test, model.predict(X_test))),
-    })
+        'holdout_mae_improvement_over_baseline': float(
+            mean_absolute_error(y_test, np.zeros(len(y_test)))
+            - mean_absolute_error(y_test, holdout_predictions)
+        ),
+        'holdout_r2': float(r2_score(y_test, holdout_predictions)),
+    }
 
     # Bewaar naast de omvang ook de richting van de scoreverandering.
     direction_y = pd.Series(
@@ -1204,6 +1307,34 @@ def train_improvement_model(df: pd.DataFrame, force_retrain: bool = False):
         direction_model = _make_classifier(n_estimators=280, y=direction_y)
         direction_model.fit(X_train, direction_y)
         _attach_cv_metrics(direction_model, X_train, direction_y, groups=train_groups)
+        direction_y_test = pd.Series(
+            np.select(
+                [y_test < -0.25, y_test > 0.25],
+                [0, 2],
+                default=1,
+            ),
+            index=y_test.index,
+            dtype=int,
+        )
+        direction_predictions = direction_model.predict(X_test)
+        model.cv_metrics.update({
+            'direction_holdout_accuracy': float(
+                accuracy_score(direction_y_test, direction_predictions)
+            ),
+            'direction_holdout_recall_macro': float(recall_score(
+                direction_y_test,
+                direction_predictions,
+                labels=[0, 1, 2],
+                average='macro',
+                zero_division=0,
+            )),
+            'direction_cv_accuracy': float(
+                direction_model.cv_metrics.get('accuracy_mean', 0.0)
+            ),
+            'direction_cv_recall_macro': float(
+                direction_model.cv_metrics.get('recall_macro_mean', 0.0)
+            ),
+        })
         model.direction_model = direction_model
         model.direction_labels = {
             0: 'Verslechtering',

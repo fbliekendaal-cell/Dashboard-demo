@@ -22,6 +22,7 @@ from ML import (
     _make_bp_classifier,
     _make_heartrisk_classifier,
     _make_lifestyle_regressor,
+    _select_improvement_regressor,
     HEARTRISK_FEATURES,
     _prepare_bp_target,
     _prepare_classification_data,
@@ -323,3 +324,60 @@ def test_benchmark_model_by_group_returns_group_metrics():
     assert benchmark["rec_user_gender"]
     assert all("accuracy_mean" in item for item in benchmark["rec_user_gender"])
     assert all("recall_macro_mean" in item for item in benchmark["rec_user_gender"])
+
+
+def test_improvement_regressor_selection_includes_zero_baseline():
+    X = pd.DataFrame({
+        "age": np.linspace(20, 70, 100),
+        "activity": np.tile(np.arange(10), 10),
+        "sleep": np.sin(np.linspace(0, 8, 100)),
+    })
+    y = pd.Series(0.3 * X["activity"] - 0.2 * X["sleep"])
+    groups = pd.Series(np.repeat(np.arange(50), 2))
+
+    model, metrics = _select_improvement_regressor(X, y, groups)
+
+    assert metrics["selection_model"] in {
+        "voting_ensemble",
+        "regularized_gradient_boosting",
+        "extra_trees",
+        "zero_baseline",
+    }
+    assert metrics["selection_cv_mae"] <= metrics["cv_baseline_mae"]
+    assert metrics["mae_mean"] == metrics["selection_cv_mae"]
+    model.fit(X, y)
+    assert len(model.predict(X)) == len(y)
+
+
+def test_improvement_model_returns_selection_and_direction_metrics(monkeypatch):
+    from ML import train_improvement_model
+
+    participant_ids = np.arange(100)
+    history = pd.DataFrame({
+        "participant_id": participant_ids,
+        "current_lifestyle_score": 5.0 + (participant_ids % 10) / 10,
+        "previous_lifestyle_score": 4.5 + (participant_ids % 10) / 10,
+        "previous_lifestyle_improvement": (participant_ids % 3) - 1,
+        "days_since_previous_measurement": 30 + participant_ids % 14,
+        "measurement_number": 2 + participant_ids % 3,
+        "next_lifestyle_improvement": (
+            (participant_ids % 3 - 1) * 0.8 + (participant_ids % 5) * 0.01
+        ),
+    })
+    monkeypatch.setattr(
+        "ML._load_next_lifestyle_training_data",
+        lambda: history,
+    )
+
+    model, X_test, y_test, _, _ = train_improvement_model(pd.DataFrame())
+
+    assert len(model.predict(X_test)) == len(y_test)
+    assert model.cv_metrics["selection_model"] in {
+        "voting_ensemble",
+        "regularized_gradient_boosting",
+        "extra_trees",
+        "zero_baseline",
+    }
+    assert "cv_baseline_mae" in model.cv_metrics
+    assert "direction_holdout_accuracy" in model.cv_metrics
+    assert model.direction_model is not None

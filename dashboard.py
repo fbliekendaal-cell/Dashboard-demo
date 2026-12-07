@@ -9,14 +9,24 @@ import logging
 import json
 import re
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
+import matplotlib as mpl
 import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
+import plotly.io as pio
 import streamlit as st
 import streamlit.components.v1 as components
+from cycler import cycler
+from matplotlib import colors as mpl_colors
+from matplotlib import font_manager
+from matplotlib.collections import Collection
+from matplotlib.lines import Line2D
+from matplotlib.patches import Patch
+from matplotlib.text import Text
+from matplotlib.typing import ColorType
 from scipy import stats
 
 CURRENT_DIR = Path(__file__).resolve().parent
@@ -32,7 +42,6 @@ from config import (
 )
 DATA_PATH = BASE
 
-from auth import require_login, logout, is_admin
 from data_ingestion import (
     load_completions,
     load_participants,
@@ -75,9 +84,217 @@ def _load_my_clic_participants_cached(db_url: str) -> pd.DataFrame:
         return pd.DataFrame()
 
 st.set_page_config(page_title="Smart Health Dashboard", page_icon="🏥", layout="wide", initial_sidebar_state="expanded")
-require_login()
-DASHBOARD_CSS = (CURRENT_DIR / "style.css").read_text(encoding="utf-8")
-st.markdown(f"<style>{DASHBOARD_CSS}</style>", unsafe_allow_html=True)
+
+
+def _load_dashboard_css() -> str | None:
+    css_path = CURRENT_DIR / "dashboard_design" / "style.css"
+    if not css_path.exists():
+        logger.warning("Dashboard stylesheet ontbreekt: %s", css_path)
+        return None
+    css = css_path.read_text(encoding="utf-8")
+    st.markdown(f"<style>{css}</style>", unsafe_allow_html=True)
+    return css
+
+
+dashboard_css = _load_dashboard_css()
+dashboard_tokens = dict(
+    re.findall(r"--(dashboard-[\w-]+)\s*:\s*([^;]+);", dashboard_css or "")
+)
+
+
+def _dashboard_token(name: str, resolving: frozenset[str] = frozenset()) -> str:
+    if name in resolving:
+        raise ValueError(f"Cyclische dashboardstijl-verwijzing: --{name}")
+    try:
+        value = dashboard_tokens[name].strip()
+    except KeyError as exc:
+        raise ValueError(f"Ontbrekende dashboardstijl-instelling: --{name}") from exc
+    reference = re.fullmatch(r"var\(--([\w-]+)\)", value)
+    if reference is not None:
+        return _dashboard_token(reference.group(1), resolving | {name})
+    return value
+
+
+def _dashboard_font_families() -> list[str]:
+    return [
+        family.strip().strip("\"'")
+        for family in _dashboard_token("dashboard-font-family").split(",")
+    ]
+
+
+def _dashboard_heading_font_families() -> list[str]:
+    return [
+        family.strip().strip("\"'")
+        for family in _dashboard_token("dashboard-heading-font-family").split(",")
+    ]
+
+
+dashboard_chart_palette = [
+    _dashboard_token(f"dashboard-chart-{index}")
+    for index in range(1, 13)
+] if dashboard_css is not None else []
+
+if dashboard_css is not None:
+    inter_font_dir = CURRENT_DIR / "dashboard_design" / "fonts"
+    registered_fonts = {
+        Path(font.fname).resolve()
+        for font in font_manager.fontManager.ttflist
+    }
+    for font_name in (
+        "Inter-Regular.ttf",
+        "Inter-Medium.ttf",
+        "Inter-SemiBold.ttf",
+        "Inter-Bold.ttf",
+    ):
+        font_path = inter_font_dir / font_name
+        if not font_path.is_file():
+            raise FileNotFoundError(f"Inter-fontbestand ontbreekt: {font_path}")
+        resolved_font_path = font_path.resolve()
+        if resolved_font_path not in registered_fonts:
+            font_manager.fontManager.addfont(str(font_path))
+            registered_fonts.add(resolved_font_path)
+
+    pio.templates["dashboard_design"] = go.layout.Template(
+        layout=go.Layout(
+            font=dict(
+                family=_dashboard_token("dashboard-font-family"),
+                size=float(_dashboard_token("dashboard-chart-font-size").removesuffix("px")),
+                color=_dashboard_token("dashboard-text"),
+            ),
+            title=dict(font=dict(
+                family=_dashboard_token("dashboard-heading-font-family"),
+                size=float(_dashboard_token("dashboard-chart-title-size").removesuffix("px")),
+            )),
+            colorway=dashboard_chart_palette,
+            paper_bgcolor=_dashboard_token("dashboard-background"),
+            plot_bgcolor=_dashboard_token("dashboard-background"),
+            xaxis=dict(
+                color=_dashboard_token("dashboard-text"),
+                gridcolor=_dashboard_token("dashboard-border"),
+                linecolor=_dashboard_token("dashboard-border"),
+                title=dict(font=dict(color=_dashboard_token("dashboard-text"))),
+                tickfont=dict(color=_dashboard_token("dashboard-text")),
+            ),
+            yaxis=dict(
+                color=_dashboard_token("dashboard-text"),
+                gridcolor=_dashboard_token("dashboard-border"),
+                linecolor=_dashboard_token("dashboard-border"),
+                title=dict(font=dict(color=_dashboard_token("dashboard-text"))),
+                tickfont=dict(color=_dashboard_token("dashboard-text")),
+            ),
+            legend=dict(font=dict(color=_dashboard_token("dashboard-text"))),
+        )
+    )
+
+    mpl.rcParams.update({
+        "font.family": _dashboard_font_families(),
+        "font.size": float(_dashboard_token("dashboard-chart-font-size").removesuffix("px")),
+        "text.color": _dashboard_token("dashboard-text"),
+        "axes.labelcolor": _dashboard_token("dashboard-text"),
+        "axes.edgecolor": _dashboard_token("dashboard-border"),
+        "axes.facecolor": _dashboard_token("dashboard-background"),
+        "figure.facecolor": _dashboard_token("dashboard-background"),
+        "xtick.color": _dashboard_token("dashboard-text"),
+        "ytick.color": _dashboard_token("dashboard-text"),
+        "grid.color": _dashboard_token("dashboard-border"),
+        "axes.prop_cycle": cycler(color=dashboard_chart_palette),
+    })
+
+
+def _replace_plotly_colors(value: object) -> object:
+    if isinstance(value, dict):
+        return {key: _replace_plotly_colors(item) for key, item in value.items()}
+    if isinstance(value, np.ndarray):
+        if np.issubdtype(value.dtype, np.datetime64):
+            return _replace_plotly_colors(
+                value.astype("datetime64[ms]").astype(object).tolist()
+            )
+        return _replace_plotly_colors(value.tolist())
+    if isinstance(value, (list, tuple)):
+        return [_replace_plotly_colors(item) for item in value]
+    if isinstance(value, str) and value.startswith("#"):
+        return _dashboard_color(value)
+    return value
+
+
+def _apply_dashboard_plot_theme(fig: go.Figure) -> go.Figure:
+    if dashboard_css is None:
+        return fig
+    themed_figure = go.Figure(_replace_plotly_colors(fig.to_plotly_json()))
+    themed_figure.update_layout(
+        template="dashboard_design",
+        paper_bgcolor=_dashboard_token("dashboard-background"),
+        plot_bgcolor=_dashboard_token("dashboard-background"),
+        font=dict(
+            family=_dashboard_token("dashboard-font-family"),
+            color=_dashboard_token("dashboard-text"),
+        ),
+        title=dict(
+            x=0.02,
+            xanchor="left",
+            font=dict(
+                family=_dashboard_token("dashboard-heading-font-family"),
+                size=float(_dashboard_token("dashboard-chart-title-size").removesuffix("px")),
+            ),
+        ),
+        legend=dict(
+            bgcolor="rgba(0,0,0,0)",
+            font=dict(
+                family=_dashboard_token("dashboard-font-family"),
+                color=_dashboard_token("dashboard-text"),
+            ),
+        ),
+        hoverlabel=dict(
+            bgcolor=_dashboard_token("dashboard-surface"),
+            font=dict(
+                family=_dashboard_token("dashboard-font-family"),
+                color=_dashboard_token("dashboard-text"),
+            ),
+        ),
+    )
+    themed_figure.update_xaxes(automargin=True)
+    themed_figure.update_yaxes(automargin=True)
+    return themed_figure
+
+
+def _dashboard_color(color: ColorType) -> ColorType:
+    try:
+        color_hex = mpl_colors.to_hex(color).lower()
+    except (TypeError, ValueError):
+        return color
+    token = f"dashboard-legacy-{color_hex[1:]}"
+    return _dashboard_token(token) if token in dashboard_tokens else color
+
+
+def _apply_dashboard_matplotlib_theme(fig: Any) -> None:
+    if dashboard_css is None:
+        return
+    fig.patch.set_facecolor(_dashboard_token("dashboard-background"))
+    for text_artist in fig.findobj(match=Text):
+        text_artist.set_fontfamily(_dashboard_font_families())
+        text_artist.set_color(_dashboard_color(text_artist.get_color()))
+    for line in fig.findobj(match=Line2D):
+        line.set_color(_dashboard_color(line.get_color()))
+    for patch in fig.findobj(match=Patch):
+        patch.set_facecolor(_dashboard_color(patch.get_facecolor()))
+        patch.set_edgecolor(_dashboard_color(patch.get_edgecolor()))
+    for collection in fig.findobj(match=Collection):
+        for get_colors, set_colors in (
+            (collection.get_facecolors, collection.set_facecolors),
+            (collection.get_edgecolors, collection.set_edgecolors),
+        ):
+            colors = get_colors()
+            if len(colors):
+                set_colors([
+                    mpl_colors.to_rgba(_dashboard_color(color))
+                    for color in colors
+                ])
+    for axis in fig.axes:
+        axis.set_facecolor(_dashboard_token("dashboard-background"))
+        axis.title.set_fontfamily(_dashboard_heading_font_families())
+        for spine in axis.spines.values():
+            spine.set_color(_dashboard_token("dashboard-border"))
+
 translation_script = CURRENT_DIR / "update_translations.py"
 if translation_script.exists():
     try:
@@ -93,7 +310,7 @@ import visualisaties # Import the module first
 from variabelen import VARIABELEN_PER_GROEP, VARIABELEN_DICT
 from i18n import tr, translate_variable_specs, translate_plotly_figure, translate_matplotlib_figure, translate_dataframe
 from analyses import (bereken_datakwaliteit, maak_missende_waarden_plot, bereken_duplicaat_statistieken, bereken_outliers, 
-    maak_outlier_boxplot, bereken_t_toetsen, maak_t_toets_plot, maak_t_toets_gemiddelden_plot, maak_correlatiematrix, maak_scatter_correlatie,
+    maak_outlier_boxplot, bereken_t_toetsen, maak_t_toets_plot, maak_correlatiematrix, maak_scatter_correlatie,
     genereer_inzichten, analyse_vragenlijst_herhalingen, analyse_vragenlijst_dropoff, RUWE_WAARDEN, LEEFSTIJL_SCORES,
     T_TOETS_EXTRA_VARIABELEN,
     analyse_invulfrequentie_vs_scores, INVULFREQUENTIE_SCORE_KOLOMMEN,
@@ -137,8 +354,7 @@ from visualisaties import (
     maak_meerdere_vragenlijsten_plot,
     maak_vroege_kopers_profiel,
     maak_risico_migratie_sankey,
-    bereken_engagement_journey,
-    maak_engagement_funnel_plot,
+
     maak_business_value_plot,
     maak_herhaalde_vragenlijst_scoreverandering_plot,
     maak_account_dataflow_funnel_plot,
@@ -193,7 +409,6 @@ load_ml_data = load_main_data
 train_bp_model = getattr(ml_module, "train_bp_model", None)
 train_heartrisk_model = getattr(ml_module, "train_heartrisk_model", None)
 train_lifestyle_model = getattr(ml_module, "train_lifestyle_model", None)
-train_next_lifestyle_model = getattr(ml_module, "train_next_lifestyle_model", None)
 train_dropoff_model = getattr(ml_module, "train_dropoff_model", None)
 train_improvement_model = getattr(ml_module, "train_improvement_model", None)
 train_purchase_model = getattr(ml_module, "train_purchase_model", None)
@@ -251,18 +466,6 @@ def filter_geslacht(df: pd.DataFrame, geslacht: str) -> pd.DataFrame:
     if geslacht == 'man': return df[_numeric_column(df, gender_kolom) == 1]
     elif geslacht == 'vrouw': return df[_numeric_column(df, gender_kolom) == 0]
     return df
-
-
-def _gender_participant_sets(df: pd.DataFrame) -> dict[str, tuple[int, ...]]:
-    """Return participant IDs for the two groups used by comparison mode."""
-    if df is None or df.empty or 'participant_id' not in df.columns:
-        return {'Man': tuple(), 'Vrouw': tuple()}
-    gender = _numeric_column(df, 'rec_user_gender')
-    participant_ids = pd.to_numeric(df['participant_id'], errors='coerce')
-    return {
-        'Man': tuple(participant_ids[gender.eq(1)].dropna().astype(int).unique()),
-        'Vrouw': tuple(participant_ids[gender.eq(0)].dropna().astype(int).unique()),
-    }
 
 
 def filter_store(df: pd.DataFrame, store_id: int | None) -> pd.DataFrame:
@@ -1079,36 +1282,6 @@ def get_ml_models_v2(_cache_version: tuple[int, int], force_retrain_all: bool = 
         except Exception as e:
             res['heartrisk_error'] = str(e)
 
-    # Train next lifestyle score model
-    if train_next_lifestyle_model:
-        try:
-            force_next_lifestyle = force_retrain_all or (model_name_to_retrain == 'next_lifestyle')
-            next_model, X_test_next, y_test_next, features_next, y_train_next = train_next_lifestyle_model(
-                df,
-                force_retrain=force_next_lifestyle,
-            )
-            y_pred_next = np.clip(next_model.predict(X_test_next), 0.0, 10.0)
-            next_cv_metrics = getattr(next_model, "cv_metrics", None) or {}
-            res['next_lifestyle'] = {
-                'model': next_model,
-                'X_test': X_test_next,
-                'y_test': y_test_next,
-                'y_pred': y_pred_next,
-                'features': features_next,
-                'y_train': y_train_next,
-                'metrics': {
-                    'MAE': mean_absolute_error(y_test_next, y_pred_next),
-                    'RMSE': np.sqrt(mean_squared_error(y_test_next, y_pred_next)),
-                    'R² Score': r2_score(y_test_next, y_pred_next),
-                    'CV R² Score': float(next_cv_metrics.get('r2_mean', 0.0)),
-                    'CV MAE': float(next_cv_metrics.get('mae_mean', 0.0)),
-                    'Baseline MAE': float(next_cv_metrics.get('baseline_mae', 0.0)),
-                    'Aantal testmetingen': int(next_cv_metrics.get('n_test', 0)),
-                },
-            }
-        except Exception as e:
-            res['next_lifestyle_error'] = str(e)
-
     # Train drop-off / activation model
     if train_dropoff_model:
         try:
@@ -1158,7 +1331,22 @@ def get_ml_models_v2(_cache_version: tuple[int, int], force_retrain_all: bool = 
                     'R² Score': r2_score(y_test_improvement, y_pred_improvement),
                     'CV R² Score': float(improvement_cv_metrics.get('r2_mean', 0.0)),
                     'CV MAE': float(improvement_cv_metrics.get('mae_mean', 0.0)),
+                    'CV Baseline MAE': float(improvement_cv_metrics.get('cv_baseline_mae', 0.0)),
                     'Baseline MAE': float(improvement_cv_metrics.get('holdout_baseline_mae', 0.0)),
+                    'Selected model': str(improvement_cv_metrics.get('selection_model', 'onbekend')),
+                    'CV MAE skill vs baseline': float(
+                        improvement_cv_metrics.get('cv_mae_skill_vs_baseline', 0.0)
+                    ),
+                    **({
+                        'Direction accuracy': float(improvement_cv_metrics['direction_holdout_accuracy']),
+                        'Direction recall macro': float(
+                            improvement_cv_metrics['direction_holdout_recall_macro']
+                        ),
+                        'Direction CV accuracy': float(improvement_cv_metrics['direction_cv_accuracy']),
+                        'Direction CV recall macro': float(
+                            improvement_cv_metrics['direction_cv_recall_macro']
+                        ),
+                    } if 'direction_holdout_accuracy' in improvement_cv_metrics else {}),
                 }
             }
         except Exception as e:
@@ -1254,7 +1442,8 @@ def p(fig, key: str | None = None, participants_df: pd.DataFrame | None = None,
         st.warning(t("Visualisatie kon niet worden gegenereerd wegens ontbrekende data."))
         return
     try:
-        fig_to_render = translate_plotly_figure(fig, st.session_state.get('lang', 'nl'))
+        translated_figure = translate_plotly_figure(fig, st.session_state.get('lang', 'nl'))
+        fig_to_render = _apply_dashboard_plot_theme(translated_figure)
         config: dict[str, object] = {
             'displayModeBar': True,
             'responsive': True,
@@ -1276,7 +1465,9 @@ def m(fig, participants_df: pd.DataFrame | None = None,
       min_deelnemers: int = MIN_VISUALISATIE_DEELNEMERS) -> None:
     if participants_df is not None and not _heeft_genoeg_deelnemers(participants_df, min_deelnemers):
         return
-    st.pyplot(translate_matplotlib_figure(fig, st.session_state.get('lang', 'nl')))
+    fig_to_render = translate_matplotlib_figure(fig, st.session_state.get('lang', 'nl'))
+    _apply_dashboard_matplotlib_theme(fig_to_render)
+    st.pyplot(fig_to_render)
 
 KAART_PRESETS = {
     'Nederland':   {'center': [52.1,    5.3],     'zoom': 7},
@@ -1628,13 +1819,12 @@ def maak_context_card(titel: str, waarde: str, context: str = "", trend: str = "
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 with st.sidebar:
+    logo_path = CURRENT_DIR / "dashboard_design" / "sh_logo.png"
+    if logo_path.is_file():
+        st.image(str(logo_path), width=160)
+    else:
+        logger.warning("Dashboardlogo ontbreekt: %s", logo_path)
     st.title("Smart Health")
-    auth_user = st.session_state.get("auth_user")
-    if auth_user:
-        st.caption(f"Ingelogd als: {auth_user}")
-        if st.button("Uitloggen"):
-            logout()
-            st.rerun()
     st.markdown("---")
 
     lang = 'nl'
@@ -1776,10 +1966,8 @@ with st.sidebar:
 
     st.markdown("---")
 
-    pagina_opties = ["🏠 Overzicht", "📊 Looker Studio", "🗺️ Kaarten", "📊 Variabelen verkenner", "🥗 Dieet & BMI", "📈 Longitudinale analyse", "🏢 Per opdrachtgever", "🛒 Producteffect", "📋 Vragenlijstgedrag", "🛍️ Kopersprofiel", "🔎 Snelle statistieken", "🔍 Datakwaliteit", "📉 Outlier analyse", "⚖️ T-toets man vs vrouw", "🔗 Correlaties", "🤖 ML Model"]
-    # De Testpagina (experimentele visualisaties) is alleen zichtbaar voor admins.
-    if is_admin():
-        pagina_opties.append("🧪 Test")
+    pagina_opties = ["🏠 Overzicht", "🗺️ Kaarten", "📊 Variabelen verkenner", "🥗 Dieet & BMI", "📈 Longitudinale analyse", "🏢 Per opdrachtgever", "🛒 Producteffect", "📋 Vragenlijstgedrag", "🛍️ Kopersprofiel", "🔍 Datakwaliteit", "📉 Outlier analyse", "⚖️ T-toets man vs vrouw", "🔗 Correlaties", "🤖 ML Model"]
+    pagina_opties.append("🧪 Test")
 
     visualisatie_paden = [
         {'pad': ['Overzicht', 'Demografisch'], 'pagina': '🏠 Overzicht'},
@@ -1789,7 +1977,6 @@ with st.sidebar:
         {'pad': ['Overzicht', 'Leefstijl'], 'pagina': '🏠 Overzicht'},
         {'pad': ['Overzicht', 'Platformgroei'], 'pagina': '🏠 Overzicht'},
         {'pad': ['Overzicht', 'Artikelgebruik'], 'pagina': '🏠 Overzicht'},
-        {'pad': ['Looker Studio'], 'pagina': '📊 Looker Studio'},
         {'pad': ['Kaarten'], 'pagina': '🗺️ Kaarten'},
         {'pad': ['Variabelen verkenner'], 'pagina': '📊 Variabelen verkenner'},
         {'pad': ['Dieet & BMI', 'Verdeling dieetkwaliteit'], 'pagina': '🥗 Dieet & BMI'},
@@ -1817,10 +2004,6 @@ with st.sidebar:
         {'pad': ['Kopersprofiel', 'Scores per groep'], 'pagina': '🛍️ Kopersprofiel'},
         {'pad': ['Kopersprofiel', 'Verdeling aankoopdatum'], 'pagina': '🛍️ Kopersprofiel'},
         {'pad': ['Producteffect', 'Meest gekochte producten'], 'pagina': '🛒 Producteffect'},
-        {'pad': ['Snelle statistieken', 'Demografisch'], 'pagina': '🔎 Snelle statistieken'},
-        {'pad': ['Snelle statistieken', 'Gezondheid'], 'pagina': '🔎 Snelle statistieken'},
-        {'pad': ['Snelle statistieken', 'Leefstijl'], 'pagina': '🔎 Snelle statistieken'},
-        {'pad': ['Snelle statistieken', 'Psychologisch'], 'pagina': '🔎 Snelle statistieken'},
         {'pad': ['ML Model', 'Gebruikerssegmentatie'], 'pagina': '🤖 ML Model'},
         {'pad': ['ML Model', 'Leefstijlscore voorspelling'], 'pagina': '🤖 ML Model'},
         {'pad': ['ML Model', 'Afhaakrisico'], 'pagina': '🤖 ML Model'},
@@ -2055,29 +2238,7 @@ with st.sidebar:
 # ═════════════════════════════════════════════════════════════════════════════
 # OVERZICHT
 # ═════════════════════════════════════════════════════════════════════════════
-if pagina == "📊 Looker Studio":
-    st.title("Looker Studio")
-    st.caption("Interactief Looker Studio-rapport")
-
-    embed_url = LOOKER_STUDIO_EMBED_URL.strip()
-    toegestane_looker_hosts = (
-        "https://lookerstudio.google.com/",
-        "https://datastudio.google.com/",
-    )
-    if not embed_url:
-        st.info(
-            "De Looker Studio-link is nog niet ingesteld. Voeg "
-            "LOOKER_STUDIO_EMBED_URL toe aan het .env-bestand en herstart het dashboard."
-        )
-    elif not embed_url.startswith(toegestane_looker_hosts):
-        st.error(
-            "Ongeldige Looker Studio-link. Gebruik de HTTPS-embedlink van "
-            "lookerstudio.google.com of datastudio.google.com."
-        )
-    else:
-        components.iframe(embed_url, height=900, scrolling=True)
-
-elif pagina == "🏠 Overzicht":
+if pagina == "🏠 Overzicht":
     st.title(tr("Smart Health — Wetenschappersdashboard", lang))
     geslacht_badge(geslacht)
     st.markdown(tr("Interactief overzicht van de PMO data van Smart Health.", lang))
@@ -2087,7 +2248,7 @@ elif pagina == "🏠 Overzicht":
     df = load_main_data_filtered_by_gender_and_store(geslacht)
 
     # KPI metrics
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3, c4, c5, c6, c7 = st.columns(7)
 
     c1.metric(t("Deelnemers"), f"{_count_unique_participants(df):,}")
     
@@ -2105,7 +2266,6 @@ elif pagina == "🏠 Overzicht":
               delta=f"{stress_pct:.1f}% {_pct_context_label(geslacht)}",
               delta_color="off")
 
-    c5, c6, c7 = st.columns(3)
     bmi_count, _, bmi_pct = _bereken_kpi_telling(df, *OVERZICHTS_KPI_SPECS['Overgewicht'])
     c5.metric(t("Overgewicht"), f"{bmi_count:,}",
               delta=f"{bmi_pct:.1f}% {_pct_context_label(geslacht)}",
@@ -2120,58 +2280,6 @@ elif pagina == "🏠 Overzicht":
     c7.metric(t("Niet fysiek actief"), f"{bew_count:,}",
               delta=f"{bew_pct:.1f}% {_pct_context_label(geslacht)}",
               delta_color="off")
-
-    st.markdown("---")
-
-    st.subheader(t("Gezondheidsindicatoren in één oogopslag"))
-    st.caption(t(
-        "Aandeel deelnemers met een verhoogde indicator. Het aantal geldige metingen kan per indicator verschillen."
-    ))
-    risico_rows = []
-    for label in ("Hoog hart risico", "Hoog stress", "Overgewicht", "Slechte slaap", "Niet fysiek actief"):
-        aantal, geldig, percentage = _bereken_kpi_telling(
-            df, *OVERZICHTS_KPI_SPECS[label]
-        )
-        if geldig:
-            risico_rows.append({
-                "indicator": t(label),
-                "percentage": percentage,
-                "aantal": aantal,
-                "geldig": geldig,
-            })
-
-    if risico_rows:
-        risico_rows.sort(key=lambda row: row["percentage"])
-        risico_fig = go.Figure(go.Bar(
-            x=[row["percentage"] for row in risico_rows],
-            y=[row["indicator"] for row in risico_rows],
-            orientation="h",
-            marker_color="#fd5000",
-            marker_line_width=0,
-            text=[f"{row['percentage']:.1f}%" for row in risico_rows],
-            textposition="outside",
-            customdata=[[row["aantal"], row["geldig"]] for row in risico_rows],
-            hovertemplate=(
-                "%{y}<br>%{x:.1f}%<br>"
-                + t("Deelnemers met indicator")
-                + ": %{customdata[0]} / %{customdata[1]}<extra></extra>"
-            ),
-        ))
-        risico_fig.update_layout(
-            height=330,
-            margin=dict(l=12, r=42, t=12, b=36),
-            showlegend=False,
-            xaxis=dict(
-                title=t("Percentage van geldige metingen"),
-                range=[0, 100],
-                ticksuffix="%",
-                rangemode="tozero",
-            ),
-            yaxis=dict(title=None, automargin=True),
-        )
-        p(risico_fig, participants_df=df)
-    else:
-        st.info(t("Geen indicatorgegevens beschikbaar voor deze selectie."))
 
     st.markdown("---")
 
@@ -2752,10 +2860,7 @@ elif pagina == "⚖️ T-toets man vs vrouw":
                 filter_signature=get_global_filter_signature(),
                 geselecteerde_variabelen=gekozen_t_toetsen,
             )
-            st.subheader(t("Verschil in effectgrootte"))
             p(maak_t_toets_plot(df_toetsen_toon), participants_df=df_toets_basis)
-            st.subheader(t("Gemiddelde scores per geslacht"))
-            p(maak_t_toets_gemiddelden_plot(df_toetsen_toon), participants_df=df_toets_basis)
         else:
             st.info(t("Selecteer minimaal één variabele."))
         st.caption(
@@ -2852,16 +2957,7 @@ elif pagina == "🔗 Correlaties":
         if gekozen_corr:
             gekozen_kolommen = [alle_corr_vars[label] for label in gekozen_corr if label in alle_corr_vars]
             df_corr_input = df[[c for c in df.columns if c in gekozen_kolommen or c in {'rec_user_gender'}]].copy()
-            if geslacht == 'beide':
-                col_man, col_vrouw = st.columns(2)
-                with col_man:
-                    st.markdown(f"**{t('Mannen')}**")
-                    p(maak_correlatiematrix(filter_geslacht(df_corr_input, 'man'), min_n=min_n), participants_df=df)
-                with col_vrouw:
-                    st.markdown(f"**{t('Vrouwen')}**")
-                    p(maak_correlatiematrix(filter_geslacht(df_corr_input, 'vrouw'), min_n=min_n), participants_df=df)
-            else:
-                p(maak_correlatiematrix(df_corr_input, min_n=min_n), participants_df=df)
+            p(maak_correlatiematrix(df_corr_input, min_n=min_n), participants_df=df)
         else:
             st.info(t("Selecteer minimaal één variabele."))
         st.caption(t("Alleen variabelen met minimaal {min_n} deelnemers worden meegenomen.", min_n=min_n))
@@ -2964,19 +3060,6 @@ elif pagina == "🏢 Per opdrachtgever":
             st.stop()
 
         indicator_kolom = INDICATOREN_OPDRACHTGEVER[indicator_keuze]
-
-        if geslacht == 'beide':
-            st.markdown(f"**{t('Opdrachtgeverresultaten per geslacht')}**")
-            gender_sets = _gender_participant_sets(load_main_data_filtered_by_store())
-            gender_cols = st.columns(2)
-            for gender_label, gender_col in zip(('Man', 'Vrouw'), gender_cols):
-                with gender_col:
-                    gender_result = get_scores_opdrachtgever(
-                        indicator_kolom, indicator_keuze, min_n,
-                        participant_ids=gender_sets[gender_label],
-                    )
-                    p(gender_result[0], key=f"store_snapshot_{gender_label.lower()}")
-                    st.caption(f"{gender_label}: {gender_result[2]} {t('opdrachtgevers')}")
 
         try:
             result = get_scores_opdrachtgever(
@@ -3144,23 +3227,6 @@ elif pagina == "🏢 Per opdrachtgever":
             selected_store_id = selected_store_option[1] if isinstance(selected_store_option, tuple) else None
 
         try:
-            if geslacht == 'beide':
-                st.markdown(f"**{t('Scoreontwikkeling per geslacht')}**")
-                gender_sets = _gender_participant_sets(load_main_data_filtered_by_store())
-                trend_cols = st.columns(2)
-                for gender_label, gender_col in zip(('Man', 'Vrouw'), trend_cols):
-                    with gender_col:
-                        p(get_store_gemiddelde_scores(
-                            score_slug, score_label_keuze, min_deelnemers,
-                            store_id=selected_store_id,
-                            participant_ids=gender_sets[gender_label],
-                        ), key=f"store_trend_{gender_label.lower()}")
-                        p(get_store_gemiddelde_verandering(
-                            score_slug, score_label_keuze, min_deelnemers,
-                            store_id=selected_store_id,
-                            participant_ids=gender_sets[gender_label],
-                        ), key=f"store_change_{gender_label.lower()}")
-
             with st.spinner(t("Scoreontwikkeling laden...")):
                 fig_scores = get_store_gemiddelde_scores(
                     score_slug=score_slug,
@@ -3195,21 +3261,6 @@ elif pagina == "🛒 Producteffect":
         with st.spinner(t("Data laden en koppelen...")):
             df_product = load_main_data_filtered_by_gender_and_store(geslacht)
             fig_kopers, top_producten, n_kopers = get_kopers_data(_participant_ids(df_product))
-
-        if geslacht == 'beide':
-            st.markdown(f"**{t('Producteffect per geslacht')}**")
-            gender_sets = _gender_participant_sets(df_product)
-            product_cols = st.columns(2)
-            for gender_label, product_col in zip(('Man', 'Vrouw'), product_cols):
-                with product_col:
-                    gender_fig, gender_products, gender_n = get_kopers_data(gender_sets[gender_label])
-                    st.markdown(f"**{gender_label}**")
-                    c_buy, c_no_buy = st.columns(2)
-                    c_buy.metric(t("Met aankoop"), f"{gender_n:,}")
-                    c_no_buy.metric(t("Zonder aankoop"), f"{max(len(gender_sets[gender_label]) - gender_n, 0):,}")
-                    p(gender_fig, participants_df=df_product, key=f"producteffect_gender_{gender_label.lower()}")
-                    if not gender_products.empty:
-                        st.dataframe(translate_dataframe(gender_products, lang), width="stretch", hide_index=True)
 
         c1, c2 = st.columns(2)
         c1.metric(t("Gebruikers met ≥1 aankoop"), f"{n_kopers:,}")
@@ -3258,24 +3309,6 @@ elif pagina == "📋 Vragenlijstgedrag":
             fig_vl, top_combinaties, samenvatting, per_participant = get_vragenlijst_gedrag(actieve_participant_ids)
             herhalingen, intervallen = get_vragenlijst_herhalingen(actieve_participant_ids)
             df_dropoff, df_dropoff_detail, dropoff_summary = get_vragenlijst_dropoff(actieve_participant_ids)
-
-        if geslacht == 'beide':
-            st.markdown(f"**{t('Vragenlijstgedrag per geslacht')}**")
-            gender_sets = _gender_participant_sets(df_vragenlijst_basis)
-            questionnaire_cols = st.columns(2)
-            for gender_label, questionnaire_col in zip(('Man', 'Vrouw'), questionnaire_cols):
-                with questionnaire_col:
-                    gender_ids = gender_sets[gender_label]
-                    gender_invul, _ = get_vragenlijst_data(gender_ids)
-                    gender_gedrag, _, gender_summary, _ = get_vragenlijst_gedrag(gender_ids)
-                    gender_repeat, gender_intervals = get_vragenlijst_herhalingen(gender_ids)
-                    _, _, gender_dropoff_summary = get_vragenlijst_dropoff(gender_ids)
-                    st.markdown(f"**{gender_label}**")
-                    st.metric(t("Gemiddeld aantal vragenlijsten"), f"{gender_summary['Gemiddeld aantal']:.2f}")
-                    st.metric(t("Herhaalinvullers"), f"{gender_repeat['participant_id'].nunique():,}")
-                    st.metric(t("Median completion"), f"{gender_dropoff_summary.get('Median completion (%)', 0):.1f}%")
-                    p(gender_invul, key=f"vragenlijst_invul_{gender_label.lower()}")
-                    p(gender_gedrag, key=f"vragenlijst_gedrag_{gender_label.lower()}")
 
         # KPI metrics
         c1, c2, c3, c4, c5 = st.columns(5)
@@ -3388,21 +3421,6 @@ elif pagina == "🛍️ Kopersprofiel":
             fig_profiel, fig_dagen, profiel, df_scores_groepen = get_vroege_kopers_profiel_filtered(
                 tuple(gekozen_groepen), include_wellbeing, _participant_ids(df_kopers_basis)
             )
-
-        if geslacht == 'beide':
-            st.markdown(f"**{t('Kopersprofiel per geslacht')}**")
-            gender_sets = _gender_participant_sets(df_kopers_basis)
-            profile_cols = st.columns(2)
-            for gender_label, profile_col in zip(('Man', 'Vrouw'), profile_cols):
-                with profile_col:
-                    gender_fig, gender_days, gender_profile, gender_scores = get_vroege_kopers_profiel_filtered(
-                        tuple(gekozen_groepen), include_wellbeing, gender_sets[gender_label]
-                    )
-                    st.markdown(f"**{gender_label}**")
-                    st.metric(t("Geselecteerde gebruikers"), f"{gender_profile['Aantal geselecteerde gebruikers']:,}")
-                    st.metric(t("Gem. leefstijlscore"), f"{gender_profile['Gem. leefstijlscore']:.2f}")
-                    p(gender_fig, participants_df=gender_scores, key=f"kopersprofiel_gender_{gender_label.lower()}")
-                    p(gender_days, participants_df=gender_scores, key=f"kopersdagen_gender_{gender_label.lower()}")
 
         # KPI metrics
         c1, c2, c3, c4, c5 = st.columns(5)
@@ -3604,7 +3622,7 @@ elif pagina == "🔎 Snelle statistieken":
 elif pagina == "🤖 ML Model":
     st.title(tr("Machine Learning Modellen", lang))
     st.caption(
-        t("Experimentele analyses en voorspellingen. Modeluitkomsten zijn geen diagnose of individueel zorgadvies.")
+        t("Twee voorspellingsmodellen voor leefstijlscore en cardiovasculair risico.")
     )
 
     if not ML_AVAILABLE:
@@ -3656,7 +3674,6 @@ elif pagina == "🤖 ML Model":
     ml_tab_names = []
     if maak_gebruikers_segmentatie_plot: ml_tab_names.append(t("👥 Gebruikerssegmentatie"))
     if 'lifestyle' in ml_data: ml_tab_names.append(t("🥗 Leefstijlmodel"))
-    if 'next_lifestyle' in ml_data: ml_tab_names.append(t("🔮 Volgende leefstijlscore"))
     if 'dropoff' in ml_data: ml_tab_names.append(t("📋 Afhaakmodel"))
     if 'improvement' in ml_data: ml_tab_names.append(t("📈 Verbeteringsmodel"))
     if 'purchase' in ml_data: ml_tab_names.append(t("🛒 Productmodel"))
@@ -3669,7 +3686,7 @@ elif pagina == "🤖 ML Model":
         col_d1.write(f"**ML Module:** {'✅ Geladen' if ML_AVAILABLE else '❌ Fout'}")
         if not ML_AVAILABLE: col_d1.error(ML_IMPORT_ERROR)
         
-        for key in ('lifestyle_error', 'next_lifestyle_error', 'dropoff_error', 'improvement_error', 'purchase_error', 'bp_error', 'heartrisk_error'):
+        for key in ('lifestyle_error', 'dropoff_error', 'improvement_error', 'purchase_error', 'bp_error', 'heartrisk_error'):
             if key in ml_data:
                 st.error(f"**{key.replace('_', ' ').title()}**: {ml_data[key]}")
 
@@ -3817,32 +3834,6 @@ elif pagina == "🤖 ML Model":
                 st.markdown(f"#### {t('Waarom deze score?')}")
                 p(fig_shap_ls, key="ml_ls_local_explanation")
 
-    # ── NEXT LIFESTYLE MODEL ──────────────────────────────────────────────────
-    if t("🔮 Volgende leefstijlscore") in tab_map:
-        with tab_map[t("🔮 Volgende leefstijlscore")]:
-            st.subheader(t("Voorspelling volgende leefstijlscore"))
-            st.write(t("Dit model voorspelt de eerstvolgende leefstijlscore op basis van eerdere metingen van dezelfde deelnemer."))
-            if st.button(t("🔄 Herlaad toekomstmodel"), key="refresh_next_lifestyle_model"):
-                get_ml_models_v2.clear()
-                st.session_state['model_to_retrain_single'] = 'next_lifestyle'
-                st.rerun()
-
-            data = ml_data['next_lifestyle']
-            metrics = data['metrics']
-            c1, c2, c3, c4 = st.columns(4)
-            c1.metric("MAE", f"{metrics['MAE']:.2f}")
-            c2.metric("RMSE", f"{metrics['RMSE']:.2f}")
-            c3.metric(t("R² Score"), f"{metrics['R² Score']:.2f}")
-            c4.metric(t("CV MAE"), f"{metrics['CV MAE']:.2f}")
-            st.caption(t("Baseline MAE (volgende score = huidige score): {mae:.2f}. Het model is pas nuttig als zijn MAE lager is.", mae=metrics['Baseline MAE']))
-            st.caption(t("Voor een derde meting gebruikt het model de score op meting 2 en de verandering tussen meting 1 en 2."))
-
-            col_a, col_b = st.columns(2)
-            with col_a:
-                p(plot_feature_importance(data['model'], data['features'], "Toekomstig leefstijlmodel"), key="ml_next_ls_importance")
-            with col_b:
-                p(plot_prediction_performance_regression(data['y_test'], data['y_pred']), key="ml_next_ls_performance")
-
     # ── DROP-OFF MODEL ────────────────────────────────────────────────────────
     if t("📋 Afhaakmodel") in tab_map:
         with tab_map[t("📋 Afhaakmodel")]:
@@ -3875,7 +3866,9 @@ elif pagina == "🤖 ML Model":
             c2.metric("RMSE", f"{metrics['RMSE']:.2f}")
             c3.metric(t("R² Score"), f"{metrics['R² Score']:.2f}")
             c4.metric(t("CV R² Score"), f"{metrics['CV R² Score']:.2f}")
-            st.caption(t("Geen-verandering baseline MAE: {baseline:.2f}; CV MAE: {cv_mae:.2f}. Gebruik dit als signaal, niet als causaal bewijs.", baseline=metrics['Baseline MAE'], cv_mae=metrics['CV MAE']))
+            st.caption(t(
+                "Let op: dit gebruikt huidige profielkenmerken als voorspellers; interpreteer het als signaalmodel, niet als causaal bewijs."
+            ))
 
             col_a, col_b = st.columns(2)
             with col_a:
@@ -4141,12 +4134,6 @@ elif pagina == "🤖 ML Model":
 # TESTOMGEVING
 # ═════════════════════════════════════════════════════════════════════════════
 elif pagina == "🧪 Test":
-    # Defense-in-depth: de pagina zit niet in de navigatie voor niet-admins,
-    # maar controleer het ook hier voor het geval session_state handmatig
-    # is aangepast of een oude sessie nog naar deze pagina verwijst.
-    if not is_admin():
-        st.error("⛔ Deze pagina is alleen beschikbaar voor beheerders.")
-        st.stop()
     st.title("🧪 " + tr("Testomgeving voor nieuwe visualisaties", lang))
     st.info(t("Deze pagina bevat experimentele visualisaties gebaseerd op gezondheidswetenschappelijke principes."))
 
@@ -4259,38 +4246,14 @@ elif pagina == "🧪 Test":
         ))
 
         engagement_tab_labels = [
-            t("Engagement funnel"),
             t("Herhaalde vragenlijst & scores"),
             t("Account dataflow"),
             t("Engagement per opdrachtgever"),
         ]
-        sub_funnel, sub_invul, sub_dataflow, sub_engagement = st.tabs(
+        sub_invul, sub_dataflow, sub_engagement = st.tabs(
             engagement_tab_labels,
             default=_tab_default_for_path(pending_navigation_path, engagement_tab_labels),
         )
-
-        with sub_funnel:
-            st.subheader(t("Engagement funnel"))
-            st.caption(t(
-                "Eerste proefopzet van registratie naar vragenlijst, aankoop en herhaalmeting. "
-                "Percentages zijn berekend ten opzichte van het totale aantal geregistreerde deelnemers."
-            ))
-            try:
-                journey_df = bereken_engagement_journey(BASE, DB_URL)
-                fig_engagement_funnel = maak_engagement_funnel_plot(BASE, DB_URL, lang=lang)
-                p(fig_engagement_funnel, min_deelnemers=0, key="test_engagement_funnel")
-                if not journey_df.empty:
-                    st.dataframe(
-                        translate_dataframe(journey_df, lang),
-                        width="stretch",
-                        hide_index=True,
-                    )
-                st.info(t(
-                    "De tabel toont per stap het aantal gebruikers, het aandeel van alle registraties "
-                    "en de conversie vanaf de vorige stap. De reis is niet tijdgebonden."
-                ))
-            except Exception as e:
-                st.error(t("Fout: {e}", e=e))
 
         with sub_invul:
             st.subheader(t("Scoreverandering bij herhaald invullen van dezelfde vragenlijst"))
@@ -4837,7 +4800,11 @@ elif pagina == "🧪 Test":
                         trends = bereken_jaar_trends(df)
 
                     if not trends.empty:
-                        fig_bar = maak_engagement_bar_chart(trends, metrics=selected_metrics, aggregatie=aggregatie)
+                        fig_bar = _apply_dashboard_plot_theme(
+                            maak_engagement_bar_chart(
+                                trends, metrics=selected_metrics, aggregatie=aggregatie
+                            )
+                        )
                         st.plotly_chart(fig_bar, width="stretch", key="looker_bar_chart")
                     else:
                         st.info(t("Geen trenddata beschikbaar voor deze periode."))

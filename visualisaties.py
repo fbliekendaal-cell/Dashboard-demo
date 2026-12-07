@@ -4110,7 +4110,7 @@ def maak_risico_migratie_sankey(df_long: pd.DataFrame, slug: str, label_map: dic
             y = node_y,
             align = 'center',
             hovertemplate = "%{label}<extra></extra>",
-            hoverlabel = dict(font = dict(size=13, color='black', family='Arial, sans-serif'))
+            hoverlabel = dict(font = dict(size=13, color='black', family='Inter'))
         ),
         link = dict(
             source = sources,
@@ -4119,7 +4119,7 @@ def maak_risico_migratie_sankey(df_long: pd.DataFrame, slug: str, label_map: dic
             color = link_colors,
             customdata = link_hover,
             hovertemplate = "%{customdata}<extra></extra>",
-            hoverlabel = dict(font = dict(size=12, family='Arial, sans-serif'))
+            hoverlabel = dict(font = dict(size=12, family='Inter'))
         )
     )])
 
@@ -4127,7 +4127,7 @@ def maak_risico_migratie_sankey(df_long: pd.DataFrame, slug: str, label_map: dic
         title_text=tr("Risico-migratie: verschuiving tussen eerste en laatste meting", lang),
         height=max(800, 190 * ncats),
         margin=dict(l=220, r=220, t=100, b=50),
-        font=dict(size=11, family='Arial, sans-serif', color='black'),
+        font=dict(size=11, family='Inter', color='black'),
         paper_bgcolor='white',
         plot_bgcolor='white'
     )

@@ -48,8 +48,8 @@ De meegeleverde CSV-set bevat 1.000 synthetische deelnemers. De dataset bevat:
 
 De sidebar biedt onder meer Overzicht, Kaarten, Variabelen verkenner, Dieet & BMI,
 Longitudinale analyse, Per opdrachtgever, Producteffect, Vragenlijstgedrag, Kopersprofiel,
-Datakwaliteit, statistiek en Machine Learning. De experimentele Test-pagina is alleen
-beschikbaar voor admins.
+Datakwaliteit, statistiek en Machine Learning. De experimentele Test-pagina is beschikbaar voor
+alle bezoekers.
 
 Geslacht, opdrachtgever en periode zijn globale filters. Leeftijd, afdeling en functie zijn
 beschikbaar onder Extra filters. De sidebar toont het aantal gefilterde deelnemers; bij kleine
@@ -73,7 +73,7 @@ synthetische gegevens opnieuw. Nieuwe synthetische gegevens genereer je met
 ## Machine-learningmodellen
 
 De ML-tab traint de modellen op de beschikbare gefilterde demo-data. Beschikbare onderdelen zijn
-gebruikerssegmentatie, leefstijlscore, volgende leefstijlscore, afhaakgedrag, verbetering,
+gebruikerssegmentatie, leefstijlscore, afhaakgedrag, verbetering,
 productaankopen, bloeddruk en hartrisico. De modellen en evaluatiemetrics worden dynamisch op de
 dashboardpagina getoond.
 
@@ -98,18 +98,16 @@ Instellingen zijn te beheren in het `.env` bestand:
 DATA_SOURCE=csv
 CSV_DATA_DIR=data
 
-# Authenticatie in- of uitschakelen (false voor directe demo-toegang)
-SMART_HEALTH_AUTH_ENABLED=false
-
 # Optionele Looker Studio embed-link
 LOOKER_STUDIO_EMBED_URL=
-
-# Vertrouwde 2FA-apparaten (dagen)
-AUTH_TRUST_DAYS=14
 
 # Log niveau
 LOG_LEVEL=INFO
 ```
+
+De demo bevat geen ingebouwde login of gebruikersrollen. Iedereen die de demo-link heeft, kan de
+demo bekijken. Publiceer hier uitsluitend synthetische gegevens en geen secrets. De link zelf is
+geen toegangsbeveiliging.
 
 ---
 
@@ -122,14 +120,14 @@ dashboard-demo/
 ├── data_ingestion.py          # Data consolidatie & database ingesting
 ├── analyses.py                # Statistische analyses en longitudinale berekeningen
 ├── ML.py                      # Machine-learningmodellen
-├── variabelen.py              # Variabelenregister en categorieën
-├── categorieen.py             # Centrale categorie-definities
-├── kleuren.py                 # Centrale kleur- en labeldefinities
-├── kaarten.py                 # Genereert HTML-kaarten uit de ingestelde databron
+├── variabelen.py               # Variabelenregister en categorieën
+├── categorieen.py              # Centrale categorie-definities
+├── kleuren.py                  # Centrale kleur- en labeldefinities
+├── kaarten.py                  # Genereert HTML-kaarten uit de ingestelde databron
 ├── config.py                  # Centrale configuratie
 ├── export_synthetic_csv.py    # Export van synthetische data naar CSV
 ├── data/                      # CSV-tabellen voor de demo
-├── .env                       # Omgevingsvariabelen
+├── .env.example                # Voorbeeld van omgevingsvariabelen
 ├── requirements.txt           # Python dependencies
 └── README.md                  # Documentatie
 ```
@@ -146,3 +144,6 @@ git commit -m "Initial commit: Tijdelijk dashboard met synthetische data"
 git remote add origin <JOUW_REPO_URL>
 git push -u origin main
 ```
+
+De repository bevat synthetische demonstratiedata. Als je de demo host en via een link deelt, kan
+iedereen met die link mogelijk de app openen; stel geen productiegegevens of geheimen beschikbaar.

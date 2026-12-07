@@ -25,7 +25,14 @@ ParticipantIds = Sequence[int] | set[int] | pd.Series | None
 
 from i18n import tr
 from config import DB_URL
-from data_ingestion import load_users_met_scores, load_my_clic_participants_expanded, load_completions, load_questionnaires, load_participants
+from data_ingestion import (
+    load_users_met_scores,
+    load_my_clic_participants_expanded,
+    load_completions,
+    load_questionnaires,
+    load_participants,
+    load_table_from_database,
+)
 CODE_DIR = Path(__file__).resolve().parent
 from kleuren import HOOFD_KLEUR, GENDER_COLORS, GENDER_LABELS, RISICO_COLORS
 
@@ -1724,6 +1731,372 @@ def haal_vragenlijsten_overzicht(db_url: str | None = None) -> pd.DataFrame:
     except Exception as e:
         logger.error(f"Error in haal_vragenlijsten_overzicht: {e}")
         return pd.DataFrame(columns=['questionnaire_id', 'naam', 'n_completions', 'n_herhaalinvullers'])
+
+
+def _summarize_questionnaire_return_groups(
+    cohort: pd.DataFrame,
+    group_column: str,
+    min_group_size: int,
+) -> pd.DataFrame:
+    columns = ['Groep', 'Deelnemers', 'Tweede invulling', 'Geen tweede invulling', 'Tweede invulling (%)']
+    if cohort.empty:
+        return pd.DataFrame(columns=columns)
+
+    data = cohort[[group_column, 'returned_within_horizon']].copy()
+    data[group_column] = data[group_column].fillna('Onbekend').astype(str)
+    data['returned_within_horizon'] = data['returned_within_horizon'].astype(bool)
+    counts = (
+        data.groupby(group_column, dropna=False)['returned_within_horizon']
+        .agg(deelnemers='size', tweede_invulling='sum')
+        .reset_index()
+        .rename(columns={group_column: 'Groep'})
+    )
+    counts['geen_tweede_invulling'] = counts['deelnemers'] - counts['tweede_invulling']
+
+    small = counts[counts['deelnemers'] < min_group_size]
+    counts = counts[counts['deelnemers'] >= min_group_size].copy()
+    if not small.empty:
+        combined = {
+            'Groep': 'Overige groepen (samengevoegd)',
+            'deelnemers': int(small['deelnemers'].sum()),
+            'tweede_invulling': int(small['tweede_invulling'].sum()),
+            'geen_tweede_invulling': int(small['geen_tweede_invulling'].sum()),
+        }
+        if combined['deelnemers'] >= min_group_size:
+            counts = pd.concat([counts, pd.DataFrame([combined])], ignore_index=True)
+
+    counts['Tweede invulling (%)'] = (
+        counts['tweede_invulling'] / counts['deelnemers'] * 100
+    ).round(1)
+    return counts.rename(columns={
+        'deelnemers': 'Deelnemers',
+        'tweede_invulling': 'Tweede invulling',
+        'geen_tweede_invulling': 'Geen tweede invulling',
+    })[columns].sort_values('Deelnemers', ascending=False).reset_index(drop=True)
+
+
+def _build_questionnaire_return_profile(
+    participants: pd.DataFrame,
+    horizon_days: int,
+    questionnaire_id: int | None,
+    min_group_size: int,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+    if participants.empty:
+        empty = pd.DataFrame()
+        return empty, empty.copy(), empty.copy(), {}
+
+    participants = participants.copy()
+    participants['first_at'] = pd.to_datetime(participants['first_at'], errors='coerce')
+    participants['observation_end'] = pd.to_datetime(participants['observation_end'], errors='coerce')
+    for column in ('age', 'gender'):
+        participants[column] = pd.to_numeric(
+            participants[column].astype('string').str.strip().str.strip('"'),
+            errors='coerce',
+        )
+
+    horizon_rows = []
+    for days in (90, 180, 365):
+        eligible = participants.loc[
+            participants['first_at'].notna()
+            & participants['observation_end'].notna()
+            & (participants['first_at'] <= participants['observation_end'] - pd.Timedelta(days=days))
+        ]
+        returned_count = int(eligible[f'returned_{days}'].fillna(False).astype(bool).sum())
+        eligible_count = len(eligible)
+        horizon_rows.append({
+            'Termijn (dagen)': days,
+            'Volledige follow-up (n)': eligible_count,
+            'Tweede invulling (n)': returned_count,
+            'Geen tweede invulling (n)': eligible_count - returned_count,
+            'Tweede invulling (%)': round(returned_count / eligible_count * 100, 1) if eligible_count else np.nan,
+        })
+    horizon_summary = pd.DataFrame(horizon_rows)
+
+    eligible_horizon = participants.loc[
+        participants['first_at'].notna()
+        & participants['observation_end'].notna()
+        & (participants['first_at'] <= participants['observation_end'] - pd.Timedelta(days=horizon_days))
+    ].copy()
+    eligible_horizon['returned_within_horizon'] = (
+        eligible_horizon[f'returned_{horizon_days}'].fillna(False).astype(bool)
+    )
+
+    questionnaire_groups = eligible_horizon.copy()
+    questionnaire_groups['_questionnaire_id'] = (
+        questionnaire_groups['questionnaire_id'].astype('Int64').astype('string').fillna('Onbekend')
+    )
+    by_questionnaire = _summarize_questionnaire_return_groups(
+        questionnaire_groups,
+        '_questionnaire_id',
+        min_group_size,
+    )
+    names_by_id = (
+        eligible_horizon.dropna(subset=['questionnaire_id'])
+        .drop_duplicates('questionnaire_id')
+        .set_index('questionnaire_id')['questionnaire_name']
+        .to_dict()
+    )
+    by_questionnaire['Vragenlijst-ID'] = pd.to_numeric(by_questionnaire['Groep'], errors='coerce').astype('Int64')
+    by_questionnaire['Vragenlijst'] = by_questionnaire.apply(
+        lambda row: (
+            names_by_id.get(int(row['Vragenlijst-ID']), 'Onbekende vragenlijst')
+            if pd.notna(row['Vragenlijst-ID'])
+            else row['Groep']
+        ),
+        axis=1,
+    )
+    by_questionnaire = by_questionnaire[
+        ['Vragenlijst', 'Vragenlijst-ID', 'Deelnemers', 'Tweede invulling',
+         'Geen tweede invulling', 'Tweede invulling (%)']
+    ]
+
+    profile_cohort = eligible_horizon
+    if questionnaire_id is not None:
+        profile_cohort = profile_cohort.loc[
+            pd.to_numeric(profile_cohort['questionnaire_id'], errors='coerce') == int(questionnaire_id)
+        ].copy()
+
+    demographic_rows = []
+    if questionnaire_id is not None:
+        profile_groups = [(int(questionnaire_id), profile_cohort)]
+    else:
+        profile_groups = [
+            (int(qid), group)
+            for qid, group in eligible_horizon.dropna(subset=['questionnaire_id']).groupby('questionnaire_id')
+            if len(group) >= min_group_size
+        ]
+
+    for qid, q_cohort in profile_groups:
+        q_name = names_by_id.get(qid, 'Onbekende vragenlijst')
+        q_cohort = q_cohort.copy()
+        q_cohort['gender_group'] = q_cohort['gender'].map({0: 'Vrouw', 1: 'Man'})
+        q_cohort.loc[q_cohort['gender_group'].isna(), 'gender_group'] = 'Onbekend'
+        q_cohort['age_group'] = pd.cut(
+            q_cohort['age'],
+            bins=[0, 30, 40, 50, 60, 70, 121],
+            labels=['<30', '30-39', '40-49', '50-59', '60-69', '70+'],
+            right=False,
+        ).astype('object')
+        q_cohort['age_group'] = q_cohort['age_group'].where(q_cohort['age_group'].notna(), 'Onbekend')
+
+        for group_column, profile_name in (
+            ('age_group', 'Leeftijd'),
+            ('gender_group', 'Geslacht'),
+        ):
+            summary = _summarize_questionnaire_return_groups(q_cohort, group_column, min_group_size)
+            summary['Vragenlijst'] = q_name
+            summary['Vragenlijst-ID'] = qid
+            summary['Profielkenmerk'] = profile_name
+            demographic_rows.append(summary)
+
+    demographic_columns = [
+        'Vragenlijst', 'Vragenlijst-ID', 'Profielkenmerk', 'Groep',
+        'Deelnemers', 'Tweede invulling', 'Geen tweede invulling', 'Tweede invulling (%)',
+    ]
+    demographics = (
+        pd.concat(demographic_rows, ignore_index=True)[demographic_columns]
+        if demographic_rows
+        else pd.DataFrame(columns=demographic_columns)
+    )
+    meta = {
+        'horizon_days': horizon_days,
+        'eligible_participants': int(len(eligible_horizon)),
+        'returned_participants': int(eligible_horizon['returned_within_horizon'].sum()),
+        'no_return_participants': int(len(eligible_horizon) - eligible_horizon['returned_within_horizon'].sum()),
+        'observation_end': participants['observation_end'].max().date().isoformat(),
+        'profile_questionnaire_id': questionnaire_id,
+        'profile_eligible_participants': int(len(profile_cohort)),
+        'profile_returned_participants': int(profile_cohort['returned_within_horizon'].sum()),
+        'profile_no_return_participants': int(
+            len(profile_cohort) - profile_cohort['returned_within_horizon'].sum()
+        ),
+        'minimum_group_size': min_group_size,
+        'age_coverage_pct': round(profile_cohort['age'].notna().mean() * 100, 1) if len(profile_cohort) else 0.0,
+        'gender_coverage_pct': round(profile_cohort['gender'].notna().mean() * 100, 1) if len(profile_cohort) else 0.0,
+    }
+    return horizon_summary, by_questionnaire, demographics, meta
+
+
+def _questionnaire_return_profile_from_csv(
+    db_url: str | None,
+) -> pd.DataFrame:
+    completions = load_completions(db_url or DB_URL)
+    required = {'id', 'participant_id', 'questionnaire_id', 'created_at'}
+    if not required.issubset(completions.columns):
+        if completions.empty:
+            return pd.DataFrame()
+        raise ValueError(
+            "Completions missen verplichte kolommen: "
+            + ", ".join(sorted(required.difference(completions.columns)))
+        )
+    if completions.empty:
+        return pd.DataFrame()
+
+    completions = completions.copy()
+    completions['created_at'] = pd.to_datetime(completions['created_at'], errors='coerce')
+    completions['id'] = pd.to_numeric(completions['id'], errors='coerce')
+    completions = completions.dropna(
+        subset=['participant_id', 'questionnaire_id', 'created_at', 'id']
+    )
+    if completions.empty:
+        return pd.DataFrame()
+
+    first = (
+        completions.sort_values(['created_at', 'id'])
+        .drop_duplicates('participant_id', keep='first')
+        .rename(columns={
+            'id': 'first_completion_id',
+            'questionnaire_id': 'questionnaire_id',
+            'created_at': 'first_at',
+        })
+    )
+    first = first[['participant_id', 'first_completion_id', 'questionnaire_id', 'first_at']]
+    first['observation_end'] = completions['created_at'].max()
+
+    questionnaire_table = load_questionnaires(db_url or DB_URL)
+    if {'id', 'internal_name'}.issubset(questionnaire_table.columns):
+        names = questionnaire_table[['id', 'internal_name']].rename(
+            columns={'id': 'questionnaire_id', 'internal_name': 'questionnaire_name'}
+        )
+        first = first.merge(names, on='questionnaire_id', how='left')
+    else:
+        first['questionnaire_name'] = 'Onbekende vragenlijst'
+    first['questionnaire_name'] = first['questionnaire_name'].fillna('Onbekende vragenlijst')
+
+    participant_table = load_participants(db_url or DB_URL)
+    if 'id' in participant_table.columns:
+        demographic_columns = [
+            column for column in ('id', 'rec_age_current', 'rec_user_gender')
+            if column in participant_table.columns
+        ]
+        demographics = participant_table[demographic_columns].drop_duplicates('id', keep='last')
+        first = first.merge(
+            demographics.rename(columns={
+                'id': 'participant_id',
+                'rec_age_current': 'age',
+                'rec_user_gender': 'gender',
+            }),
+            on='participant_id',
+            how='left',
+        )
+    if 'age' not in first.columns:
+        first['age'] = np.nan
+    if 'gender' not in first.columns:
+        first['gender'] = np.nan
+
+    returned_by_participant: dict[object, dict[int, bool]] = {}
+    grouped = {
+        participant_id: group
+        for participant_id, group in completions.groupby('participant_id', sort=False)
+    }
+    for row in first.itertuples(index=False):
+        later = grouped[row.participant_id]
+        later = later.loc[
+            (later['created_at'] > row.first_at)
+            | ((later['created_at'] == row.first_at) & (later['id'] > row.first_completion_id))
+        ]
+        returned_by_participant[row.participant_id] = {
+            days: bool((later['created_at'] <= row.first_at + pd.Timedelta(days=days)).any())
+            for days in (90, 180, 365)
+        }
+    returned = pd.DataFrame.from_dict(returned_by_participant, orient='index')
+    returned.index.name = 'participant_id'
+    first = first.merge(returned.reset_index(), on='participant_id', how='left')
+    return first.rename(columns={
+        90: 'returned_90',
+        180: 'returned_180',
+        365: 'returned_365',
+    })
+
+
+def analyse_questionnaire_return_profile(
+    db_url: str | None = None,
+    horizon_days: int = 180,
+    questionnaire_id: int | None = None,
+    min_group_size: int = 30,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+    """Describe voluntary follow-up completions among participants with full follow-up."""
+    from config import DATA_SOURCE
+
+    if horizon_days not in {90, 180, 365}:
+        raise ValueError("horizon_days moet 90, 180 of 365 zijn.")
+    if min_group_size < 1:
+        raise ValueError("min_group_size moet minimaal 1 zijn.")
+
+    if DATA_SOURCE == 'csv':
+        participants = _questionnaire_return_profile_from_csv(db_url)
+    else:
+        from sqlalchemy import bindparam, create_engine, text
+
+        effective_db_url = db_url or DB_URL
+        if not effective_db_url:
+            raise ValueError("Geen databaseverbinding geconfigureerd.")
+        score_slugs = ['rec_age_current', 'rec_user_gender']
+        query = text("""
+            WITH ranked_completions AS (
+                SELECT c.id AS completion_id, c.participant_id, c.questionnaire_id, c.created_at,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY c.participant_id ORDER BY c.created_at, c.id
+                    ) AS completion_order
+                FROM completions AS c
+                WHERE c.participant_id IS NOT NULL AND c.created_at IS NOT NULL
+            ),
+            first_completions AS (
+                SELECT completion_id AS first_completion_id, participant_id, questionnaire_id,
+                    created_at AS first_at
+                FROM ranked_completions WHERE completion_order = 1
+            ),
+            observation AS (
+                SELECT MAX(created_at) AS observation_end FROM completions WHERE created_at IS NOT NULL
+            ),
+            first_features AS (
+                SELECT cs.completion_id,
+                    MAX(cs.value::text) FILTER (WHERE cs.slug = 'rec_age_current') AS age,
+                    MAX(cs.value::text) FILTER (WHERE cs.slug = 'rec_user_gender') AS gender
+                FROM completion_scores AS cs
+                WHERE cs.slug IN :score_slugs GROUP BY cs.completion_id
+            )
+            SELECT f.participant_id, f.questionnaire_id,
+                COALESCE(q.internal_name, 'Onbekende vragenlijst') AS questionnaire_name,
+                f.first_at, o.observation_end,
+                EXISTS (
+                    SELECT 1 FROM completions next_c
+                    WHERE next_c.participant_id = f.participant_id
+                      AND (next_c.created_at, next_c.id) > (f.first_at, f.first_completion_id)
+                      AND next_c.created_at <= f.first_at + INTERVAL '90 days'
+                ) AS returned_90,
+                EXISTS (
+                    SELECT 1 FROM completions next_c
+                    WHERE next_c.participant_id = f.participant_id
+                      AND (next_c.created_at, next_c.id) > (f.first_at, f.first_completion_id)
+                      AND next_c.created_at <= f.first_at + INTERVAL '180 days'
+                ) AS returned_180,
+                EXISTS (
+                    SELECT 1 FROM completions next_c
+                    WHERE next_c.participant_id = f.participant_id
+                      AND (next_c.created_at, next_c.id) > (f.first_at, f.first_completion_id)
+                      AND next_c.created_at <= f.first_at + INTERVAL '365 days'
+                ) AS returned_365,
+                ff.age, ff.gender
+            FROM first_completions f
+            CROSS JOIN observation o
+            LEFT JOIN questionnaires q ON q.id = f.questionnaire_id
+            LEFT JOIN first_features ff ON ff.completion_id = f.first_completion_id
+            WHERE o.observation_end IS NOT NULL
+            ORDER BY f.first_at, f.participant_id
+        """).bindparams(bindparam('score_slugs', expanding=True))
+        engine = create_engine(effective_db_url)
+        try:
+            participants = pd.read_sql(query, engine, params={'score_slugs': score_slugs})
+        finally:
+            engine.dispose()
+
+    return _build_questionnaire_return_profile(
+        participants,
+        horizon_days,
+        questionnaire_id,
+        min_group_size,
+    )
 
 
 def haal_scores_voor_vragenlijst(db_url: str, questionnaire_id: int) -> list[str]:
